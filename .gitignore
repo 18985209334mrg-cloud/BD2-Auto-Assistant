@@ -1,0 +1,21 @@
+# Python & 虚拟环境
+.venv/
+__pycache__/
+*.py[cod]
+
+# 本地调试抓拍、运行日志、个人配置与校准缓存（避免泄露个人游戏账号/资产/路径信息）
+config.json
+calibration.json
+debug_logs/
+_frames/
+_verify_outputs/
+_vid*_unmatched/
+_live_test/
+test_extreme_env.py
+verify_on_video.py
+*.log
+*.mp4
+
+# IDE
+.vscode/
+.idea/

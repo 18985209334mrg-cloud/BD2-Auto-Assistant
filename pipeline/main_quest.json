@@ -1,0 +1,265 @@
+{
+  "meta": {
+    "name": "棕色尘埃2 主线剧情全自动 Pipeline",
+    "version": "1.2.0",
+    "reference_resolution": [1280, 720],
+    "inspired_by": "MaaFramework Pipeline Protocol + Local RapidOCR Auto-Adapt"
+  },
+  "nodes": [
+    {
+      "id": "SkipDialogConfirm",
+      "name": "跳过对话确认",
+      "color": "#f59e0b",
+      "priority": 100,
+      "recognition": {
+        "type": "TemplateMatchAll",
+        "mode": "gray",
+        "items": [
+          {
+            "template": "skip_confirm_ok.png",
+            "roi": [620, 380, 170, 190],
+            "threshold": 0.68
+          },
+          {
+            "template": "skip_confirm_title.png",
+            "roi": [550, 150, 180, 200],
+            "threshold": 0.68
+          }
+        ]
+      },
+      "ocr_fallback": {
+        "expected": ["确认", "確認"],
+        "exclude": ["取消"],
+        "roi": [520, 350, 340, 260],
+        "threshold": 0.68
+      },
+      "action": {
+        "type": "ClickMatch",
+        "item_index": 0,
+        "offset": [0, -5]
+      },
+      "post_delay": 650,
+      "desc": "点击【确认】跳过剧情（支持模板 + 本地 OCR 自动寻字点击）"
+    },
+    {
+      "id": "DialogueSkip",
+      "name": "剧情对话跳过",
+      "color": "#38bdf8",
+      "priority": 90,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "white_or_edge",
+        "template": "dialogue_skip_icon.png",
+        "roi": [1045, 10, 100, 58],
+        "threshold": 0.58,
+        "multiscale_fallback": true
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 550,
+      "desc": "点击右上角【>>|】跳过对话（支持雪地边缘增强 + 全屏多尺度自学习）"
+    },
+    {
+      "id": "AutoCombatWait",
+      "name": "自动战斗中",
+      "color": "#ef4444",
+      "priority": 86,
+      "recognition": {
+        "type": "TemplateMatchAny",
+        "items": [
+          {
+            "template": "auto_combat_end_btn.png",
+            "roi": [1085, 638, 170, 58],
+            "threshold": 0.72,
+            "mode": "gray"
+          },
+          {
+            "template": "auto_combat_tag.png",
+            "roi": [35, 602, 125, 60],
+            "threshold": 0.68,
+            "mode": "white_ui"
+          }
+        ]
+      },
+      "ocr_fallback": {
+        "expected": ["结束自动战斗", "結束自動戰鬥", "自动战斗", "自動戰鬥"],
+        "threshold": 0.65
+      },
+      "action": {
+        "type": "DoNothing"
+      },
+      "post_delay": 500,
+      "desc": "自动作战中，静默等待战斗结束（模板 + OCR 双重防误点取消）"
+    },
+    {
+      "id": "CombatVictory",
+      "name": "战斗胜利结算",
+      "color": "#c084fc",
+      "priority": 82,
+      "recognition": {
+        "type": "TemplateMatchAny",
+        "items": [
+          {
+            "template": "victory_leave_btn.png",
+            "roi": [1055, 640, 185, 60],
+            "threshold": 0.86,
+            "mode": "gray"
+          },
+          {
+            "template": "victory_banner.png",
+            "roi": [845, 8, 230, 92],
+            "threshold": 0.65,
+            "mode": "white_or_edge"
+          }
+        ]
+      },
+      "ocr_fallback": {
+        "expected": ["离开", "離開"],
+        "exclude": ["自动", "自動", "商店"],
+        "roi": [920, 560, 360, 160],
+        "threshold": 0.70
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [1145, 670]
+      },
+      "post_delay": 700,
+      "desc": "战斗胜利，点击右下角【离开/继续】结算（支持 OCR 自动寻字）"
+    },
+    {
+      "id": "CombatDefeat",
+      "name": "战斗失败继续",
+      "color": "#fb7185",
+      "priority": 80,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "gray",
+        "template": "defeat_banner.png",
+        "roi": [535, 145, 210, 82],
+        "threshold": 0.72
+      },
+      "ocr_fallback": {
+        "expected": ["再试一次", "再試一次", "战斗失败", "戰鬥失敗"],
+        "roi": [460, 120, 460, 580],
+        "threshold": 0.70,
+        "keep_point": true
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [766, 663]
+      },
+      "post_delay": 900,
+      "desc": "战败结算，点击【继续】接续挑战"
+    },
+    {
+      "id": "QuestCompleteClear",
+      "name": "主线完成领奖",
+      "color": "#f472b6",
+      "priority": 75,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "white_or_edge",
+        "template": "quest_complete_title.png",
+        "roi": [740, 225, 220, 75],
+        "threshold": 0.68
+      },
+      "ocr_fallback": {
+        "expected": ["任务完成", "任務完成", "主线完成", "主線完成"],
+        "threshold": 0.68
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [860, 480]
+      },
+      "post_delay": 900,
+      "desc": "章节主线完成领奖界面，任意点击继续（支持 OCR 自动识别）"
+    },
+    {
+      "id": "AutoMovingSprint",
+      "name": "自动跑图冲刺",
+      "color": "#22c55e",
+      "priority": 60,
+      "recognition": {
+        "type": "TemplateMatchAny",
+        "items": [
+          {
+            "template": "auto_moving_x_btn.png",
+            "roi": [608, 630, 66, 66],
+            "threshold": 0.72,
+            "mode": "gray"
+          },
+          {
+            "template": "auto_moving_tag.png",
+            "roi": [540, 582, 160, 55],
+            "threshold": 0.70,
+            "mode": "white_ui"
+          }
+        ]
+      },
+      "ocr_fallback": {
+        "expected": ["自动移动", "自動移動", "移动中", "移動中"],
+        "roi": [420, 520, 440, 180],
+        "threshold": 0.65
+      },
+      "action": {
+        "type": "KeyPress",
+        "key": "SPACE",
+        "optional_flag": "enable_sprint"
+      },
+      "post_delay": 1100,
+      "desc": "自动寻路中，按空格（Space）加速冲刺"
+    },
+    {
+      "id": "FieldInteractF",
+      "name": "中间 F 交互",
+      "color": "#2dd4bf",
+      "priority": 56,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "robust_ui",
+        "template": "interact_f_hud.png",
+        "roi": [905, 555, 72, 72],
+        "threshold": 0.78,
+        "multiscale_fallback": true
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [942, 590]
+      },
+      "post_delay": 900,
+      "desc": "检测右下角固定【(!) F】交互按钮出现时直接点击（支持全屏多尺度自学习）"
+    },
+    {
+      "id": "FieldQuestTrack",
+      "name": "追踪主线任务",
+      "color": "#facc15",
+      "priority": 50,
+      "recognition": {
+        "type": "TemplateMatchAll",
+        "mode": "gray",
+        "items": [
+          {
+            "template": "quest_diamond_e_pair.png",
+            "roi": [1010, 72, 85, 62],
+            "threshold": 0.54,
+            "mode": "robust_ui"
+          },
+          {
+            "template": "field_sprint_btn.png",
+            "roi": [1045, 535, 145, 145],
+            "threshold": 0.65,
+            "mode": "robust_ui"
+          }
+        ]
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [1065, 102]
+      },
+      "post_delay": 1400,
+      "desc": "识别【嵌套棱形 + E】与冲刺靴后，点击右上角主线栏追踪"
+    }
+  ]
+}

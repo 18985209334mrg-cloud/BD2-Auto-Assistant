@@ -1,0 +1,125 @@
+{
+  "meta": {
+    "name": "商店自动砍价循环",
+    "version": "1.1.0",
+    "reference_resolution": [1280, 720],
+    "inspired_by": "MaaFramework Pipeline Protocol + Local RapidOCR Auto-Adapt"
+  },
+  "nodes": [
+    {
+      "id": "BargainCloseShopConfirm",
+      "name": "关闭商店确认",
+      "color": "#c084fc",
+      "priority": 100,
+      "recognition": {
+        "type": "TemplateMatchAll",
+        "mode": "gray",
+        "items": [
+          {
+            "template": "bargain_s4_close.png",
+            "roi": [620, 395, 160, 70],
+            "threshold": 0.78
+          },
+          {
+            "template": "bargain_s4_title.png",
+            "roi": [530, 268, 220, 68],
+            "threshold": 0.75
+          }
+        ]
+      },
+      "ocr_fallback": {
+        "expected": ["关闭商店", "關閉商店"],
+        "threshold": 0.68
+      },
+      "action": {
+        "type": "ClickMatch",
+        "item_index": 0,
+        "offset": [0, 0]
+      },
+      "post_delay": 850,
+      "desc": "阶段 4：折扣商店结束弹窗，点击【关闭商店】回到阶段 1（支持 OCR 自动寻字）"
+    },
+    {
+      "id": "BargainConfirmPopup",
+      "name": "砍价弹窗确认",
+      "color": "#f59e0b",
+      "priority": 90,
+      "recognition": {
+        "type": "TemplateMatchAll",
+        "mode": "gray",
+        "items": [
+          {
+            "template": "bargain_s2_cancel.png",
+            "roi": [468, 405, 150, 65],
+            "threshold": 0.78
+          },
+          {
+            "template": "bargain_s2_word.png",
+            "roi": [610, 410, 175, 55],
+            "threshold": 0.72
+          }
+        ]
+      },
+      "ocr_fallback": {
+        "expected": ["砍价", "砍價", "讨价还价", "討價還價"],
+        "roi": [520, 350, 350, 180],
+        "threshold": 0.65
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [700, 437]
+      },
+      "post_delay": 1000,
+      "desc": "阶段 2：弹窗确认【砍价】（兼容任意数字与 OCR 自动寻字点击）"
+    },
+    {
+      "id": "BargainShopExit",
+      "name": "商店左上退出",
+      "color": "#22c55e",
+      "priority": 80,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "gray",
+        "template": "bargain_s3_header.png",
+        "roi": [135, 6, 135, 62],
+        "threshold": 0.76
+      },
+      "ocr_fallback": {
+        "expected": ["商店"],
+        "roi": [60, 0, 280, 90],
+        "threshold": 0.68,
+        "offset": [-55, 0]
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [108, 35]
+      },
+      "post_delay": 850,
+      "desc": "阶段 3：商店购买界面，点击左上角【<】退出"
+    },
+    {
+      "id": "BargainSkillCard",
+      "name": "点击天赋砍价",
+      "color": "#38bdf8",
+      "priority": 70,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "gray",
+        "template": "bargain_s1_card.png",
+        "roi": [80, 578, 95, 86],
+        "threshold": 0.76
+      },
+      "ocr_fallback": {
+        "expected": ["砍价", "砍價", "讨价", "討價"],
+        "roi": [0, 500, 320, 220],
+        "threshold": 0.65
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [126, 610]
+      },
+      "post_delay": 850,
+      "desc": "阶段 1：商店外天赋栏，点击左下角【砍价】卡片"
+    }
+  ]
+}
