@@ -6,6 +6,7 @@ __pycache__/
 # 本地调试抓拍、运行日志、个人配置、跑商数据与校准缓存（避免泄露个人游戏账号/资产/路径信息）
 config.json
 calibration.json
+collection_progress.json
 debug_logs/
 trade_data/
 _frames/
