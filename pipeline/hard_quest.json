@@ -67,34 +67,52 @@
     },
     {
       "id": "HardGuideContinue",
-      "name": "指南点击继续进行",
+      "name": "指南-困难完点继续进行",
       "color": "#a78bfa",
+      "priority": 97,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["可进行", "可進行"],
+        "exclude": ["困难", "极难", "困難", "極難"],
+        "roi": [455, 330, 150, 85],
+        "threshold": 0.65
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [1100, 662]
+      },
+      "post_delay": 900,
+      "desc": "指南界面检测到左页【极难】为【可进行】时，点击右下角【继续进行】接着挑战极难"
+    },
+    {
+      "id": "HardGuideGoCollection",
+      "name": "指南-极难完前往珍藏集",
+      "color": "#f472b6",
       "priority": 96,
       "recognition": {
         "type": "OCRMatch",
-        "expected": ["继续进行", "繼續進行"],
-        "exclude": ["前往游戏卡"],
-        "roi": [970, 610, 260, 100],
+        "expected": ["前往游戏卡珍藏集", "前往遊戲卡珍藏集"],
+        "roi": [960, 540, 270, 80],
         "threshold": 0.68
       },
       "action": {
         "type": "ClickMatch",
         "offset": [0, 0]
       },
-      "post_delay": 900,
-      "desc": "困难通关后弹出【指南】书本界面，点击右下角【继续进行】留在当前章节"
+      "post_delay": 1200,
+      "desc": "指南界面【极难】已完成（无【可进行】）时，点击【前往游戏卡珍藏集】自动切换下一章"
     },
     {
       "id": "HardAcceptNextDiff",
-      "name": "弹窗领取极难探索",
+      "name": "弹窗领取极难/困难探索",
       "color": "#34d399",
       "priority": 95,
       "recognition": {
         "type": "OCRMatch",
-        "expected": ["领取探索", "領取探索"],
+        "expected": ["领取探索", "领取探素", "領取探索", "领取探"],
         "exclude": ["取消"],
         "roi": [610, 460, 200, 90],
-        "threshold": 0.68
+        "threshold": 0.65
       },
       "action": {
         "type": "ClickMatch",
@@ -307,6 +325,31 @@
       "desc": "右下角出现【战斗】按钮时点击进入困难/超困难战斗"
     },
     {
+      "id": "HardCollectionSelectNext",
+      "name": "珍藏集选下一章困难卡带",
+      "color": "#fb923c",
+      "priority": 62,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "gray",
+        "template": "hard_collection_badge.png",
+        "roi": [70, 340, 1180, 62],
+        "threshold": 0.78
+      },
+      "ocr_fallback": {
+        "expected": ["可进行困难难度", "可進行困難難度", "可进行极难难度", "可進行極難難度"],
+        "roi": [70, 330, 1180, 80],
+        "threshold": 0.65,
+        "offset": [0, -72]
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, -72]
+      },
+      "post_delay": 1600,
+      "desc": "在【游戏卡珍藏集】的剧情游戏卡行中，自动定位下一张带【可进行困难/极难难度】标签的卡带并点击进入"
+    },
+    {
       "id": "CGDialogueNext",
       "name": "CG 剧情点击继续",
       "color": "#60a5fa",
@@ -332,7 +375,18 @@
       "priority": 55,
       "recognition": {
         "type": "OCRMatch",
-        "expected": ["开始极难难度", "開始極難難度", "开始困难难度", "開始困難難度", "进行快速探索", "進行快速探索"],
+        "expected": [
+          "开始极难",
+          "開始極難",
+          "开始困难",
+          "开始因难",
+          "開始困難",
+          "极难难度",
+          "困难难度",
+          "因难难度",
+          "进行快速探索",
+          "進行快速探索"
+        ],
         "roi": [1000, 65, 270, 110],
         "threshold": 0.65
       },
@@ -341,7 +395,7 @@
         "offset": [0, 0]
       },
       "post_delay": 1100,
-      "desc": "大地图右上角出现【开始极难难度】或【进行快速探索】时点击自动接取"
+      "desc": "大地图右上角出现【开始极难难度 / 开始困难难度 / 进行快速探索】时点击自动接取"
     }
   ]
 }

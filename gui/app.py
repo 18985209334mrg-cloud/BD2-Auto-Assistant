@@ -1516,6 +1516,12 @@ class MainQuestBotApp:
             "HardRewardDismiss",
             "HardAutoProceed",
             "HardStartBattle",
+            "HardGuideContinue",
+            "HardGuideGoCollection",
+            "HardAcceptNextDiff",
+            "HardQuickExploreGo",
+            "HardCollectionSelectNext",
+            "HardStartNextDiffQuest",
         ):
             self._defeat_streak = 0
             self._last_progress_time = now
