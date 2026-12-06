@@ -37,6 +37,7 @@ from core.controller import (
     capture_window_background,
     click_screen,
     click_window_background,
+    drag_window,
     find_game_window,
     get_cursor_pos,
     get_primary_screen_rect,
@@ -1582,6 +1583,35 @@ class MainQuestBotApp:
             )
             extra = "（先主线，1秒后视情况补F）" if effective_delay_ms == 1000 else ""
             self._log(f"[{node.name}]{src_tag} {node.score*100:.0f}% -> {mode_tag} ({tx}, {ty}){extra}")
+            self._next_action_allowed = now + effective_delay_ms / 1000.0
+        elif node.action_type == "Drag" and node.action_target_720 is not None and node.drag_to_720 is not None:
+            rx1, ry1 = node.action_target_720
+            rx2, ry2 = node.drag_to_720
+            prof = self.scanner.profile
+            if prof.has_letterbox and prof.client_size == (w, h):
+                x1, y1 = prof.map_720_to_client(rx1, ry1, self.engine.ref_w, self.engine.ref_h)
+                x2, y2 = prof.map_720_to_client(rx2, ry2, self.engine.ref_w, self.engine.ref_h)
+            else:
+                x1 = int(round(rx1 * w / float(self.engine.ref_w)))
+                y1 = int(round(ry1 * h / float(self.engine.ref_h)))
+                x2 = int(round(rx2 * w / float(self.engine.ref_w)))
+                y2 = int(round(ry2 * h / float(self.engine.ref_h)))
+            input_mode = self._get_input_mode_key()
+            use_bg = input_mode != "sendinput" and self._selected_hwnd is not None
+            drag_window(
+                self._selected_hwnd,
+                x1,
+                y1,
+                x2,
+                y2,
+                duration_sec=max(0.25, node.drag_duration_ms / 1000.0),
+                use_background=use_bg,
+                win_rect=rect,
+                method=input_mode,
+            )
+            self._action_counts[node.node_id] = self._action_counts.get(node.node_id, 0) + 1
+            mode_tag = "后台平滑拖拽" if use_bg else "前台平滑拖拽"
+            self._log(f"[{node.name}] {node.score*100:.0f}% -> {mode_tag} ({x1},{y1}) -> ({x2},{y2})")
             self._next_action_allowed = now + effective_delay_ms / 1000.0
         elif node.action_type == "KeyPress" and node.action_key:
             input_mode = self._get_input_mode_key()

@@ -28,15 +28,16 @@
         ]
       },
       "ocr_fallback": {
-        "expected": ["确认", "確認"],
+        "expected": ["^确认$", "^確認$"],
+        "regex": true,
         "exclude": ["取消"],
-        "roi": [520, 350, 340, 260],
+        "roi": [645, 405, 145, 165],
         "threshold": 0.68
       },
       "action": {
         "type": "ClickMatch",
         "item_index": 0,
-        "offset": [0, -5]
+        "offset": [0, 0]
       },
       "post_delay": 650,
       "desc": "点击【确认】跳过剧情（支持模板 + 本地 OCR 自动寻字点击）"

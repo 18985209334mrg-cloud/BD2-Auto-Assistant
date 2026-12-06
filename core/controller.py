@@ -625,3 +625,87 @@ def scroll_window(
     )
     user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
     time.sleep(0.05)
+
+
+def drag_window(
+    hwnd: Optional[int],
+    x1: int,
+    y1: int,
+    x2: int,
+    y2: int,
+    steps: int = 26,
+    duration_sec: float = 0.48,
+    end_hold_sec: float = 0.14,
+    use_background: bool = True,
+    win_rect: Optional[Tuple[int, int, int, int]] = None,
+    method: str = "sendmessage_cursor",
+) -> None:
+    """防误触缓出平滑拖拽（专为 Unity ScrollRect 高阻尼列表设计，如游戏卡珍藏集横滑翻页）。
+
+    关键防误触与消惯性设计：
+    1. 采用 Ease-Out 缓出曲线分 26 步插值，起手迅速拉开 >25px 触发 Unity BeginDrag（自动取消 Click，绝不误点进卡带）；
+    2. 拖到终点后按住左键原地停顿 140ms 再松手，彻底消除惯性甩飞。
+    """
+    steps = max(8, int(steps))
+    step_dt = max(0.008, duration_sec / float(steps))
+
+    if use_background and hwnd:
+        pt1 = POINT(int(x1), int(y1))
+        has_screen = bool(user32.ClientToScreen(hwnd, ctypes.byref(pt1)))
+        orig_x, orig_y = get_cursor_pos()
+        msg_fn = user32.PostMessageW if method == "postmessage_cursor" else user32.SendMessageW
+
+        def _lp(cx: int, cy: int) -> int:
+            return ((cy & 0xFFFF) << 16) | (cx & 0xFFFF)
+
+        try:
+            msg_fn(hwnd, WM_ACTIVATE, WA_ACTIVE, 0)
+            if has_screen:
+                user32.SetCursorPos(pt1.x, pt1.y)
+            msg_fn(hwnd, WM_MOUSEMOVE, 0, _lp(int(x1), int(y1)))
+            time.sleep(0.03)
+            msg_fn(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, _lp(int(x1), int(y1)))
+            time.sleep(0.035)
+
+            for i in range(1, steps + 1):
+                t = i / float(steps)
+                # Ease-Out Cubic：起手快（立刻触发 Drag 取消 Click），收尾慢（稳稳停住）
+                ease = 1.0 - (1.0 - t) ** 3
+                cx = int(round(x1 + (x2 - x1) * ease))
+                cy = int(round(y1 + (y2 - y1) * ease))
+                if has_screen:
+                    pt_cur = POINT(cx, cy)
+                    if user32.ClientToScreen(hwnd, ctypes.byref(pt_cur)):
+                        user32.SetCursorPos(pt_cur.x, pt_cur.y)
+                msg_fn(hwnd, WM_MOUSEMOVE, MK_LBUTTON, _lp(cx, cy))
+                time.sleep(step_dt)
+
+            # 终点原地停顿消惯性后再抬起左键
+            time.sleep(end_hold_sec)
+            msg_fn(hwnd, WM_LBUTTONUP, 0, _lp(int(x2), int(y2)))
+            time.sleep(0.04)
+        finally:
+            if has_screen:
+                user32.SetCursorPos(orig_x, orig_y)
+        return
+
+    # 前台 SendInput 平滑拖拽
+    ox, oy = (win_rect[0], win_rect[1]) if win_rect is not None else (0, 0)
+    sx1, sy1 = ox + int(x1), oy + int(y1)
+    sx2, sy2 = ox + int(x2), oy + int(y2)
+    user32.SetCursorPos(sx1, sy1)
+    time.sleep(0.03)
+    down = INPUT(type=INPUT_MOUSE, union=INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, MOUSEEVENTF_LEFTDOWN, 0, None)))
+    user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(INPUT))
+    time.sleep(0.035)
+    for i in range(1, steps + 1):
+        t = i / float(steps)
+        ease = 1.0 - (1.0 - t) ** 3
+        cx = int(round(sx1 + (sx2 - sx1) * ease))
+        cy = int(round(sy1 + (sy2 - sy1) * ease))
+        user32.SetCursorPos(cx, cy)
+        time.sleep(step_dt)
+    time.sleep(end_hold_sec)
+    up = INPUT(type=INPUT_MOUSE, union=INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, MOUSEEVENTF_LEFTUP, 0, None)))
+    user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(INPUT))
+    time.sleep(0.04)

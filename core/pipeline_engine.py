@@ -37,6 +37,8 @@ class NodeEval:
     desc: str
     match_source: str = "template"  # template | ocr | multiscale
     ocr_text: str = ""
+    drag_to_720: Optional[Tuple[int, int]] = None
+    drag_duration_ms: int = 480
 
 
 @dataclass
@@ -263,6 +265,8 @@ class PipelineEngine:
             act = node["action"]
             act_type = act["type"]
             target_pt: Optional[Tuple[int, int]] = None
+            drag_to_pt: Optional[Tuple[int, int]] = None
+            drag_dur_ms: int = int(act.get("duration_ms", 480))
             act_key: Optional[str] = None
             opt_flag: Optional[str] = act.get("optional_flag")
 
@@ -274,6 +278,11 @@ class PipelineEngine:
             elif act_type == "ClickPoint":
                 pt = act["point"]
                 target_pt = (int(pt[0]), int(pt[1]))
+            elif act_type == "Drag":
+                p1 = act["from"]
+                p2 = act["to"]
+                target_pt = (int(p1[0]), int(p1[1]))
+                drag_to_pt = (int(p2[0]), int(p2[1]))
             elif act_type == "KeyPress":
                 act_key = str(act["key"])
 
@@ -292,6 +301,8 @@ class PipelineEngine:
                 desc=node.get("desc", ""),
                 match_source=match_source,
                 ocr_text=ocr_text,
+                drag_to_720=drag_to_pt,
+                drag_duration_ms=drag_dur_ms,
             )
             evals.append(ev)
             if passed and matched is None:
