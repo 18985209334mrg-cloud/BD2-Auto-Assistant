@@ -31,6 +31,61 @@
       "desc": "检测到【REWARD】金币/钻石领奖横幅时，点击屏幕空白区领奖返回"
     },
     {
+      "id": "SkipDialogConfirm",
+      "name": "跳过对话确认",
+      "color": "#f59e0b",
+      "priority": 98,
+      "recognition": {
+        "type": "TemplateMatchAll",
+        "mode": "gray",
+        "items": [
+          {
+            "template": "skip_confirm_ok.png",
+            "roi": [620, 380, 170, 190],
+            "threshold": 0.68
+          },
+          {
+            "template": "skip_confirm_title.png",
+            "roi": [550, 150, 180, 200],
+            "threshold": 0.68
+          }
+        ]
+      },
+      "ocr_fallback": {
+        "expected": ["确认", "確認"],
+        "exclude": ["取消"],
+        "roi": [520, 350, 340, 260],
+        "threshold": 0.68
+      },
+      "action": {
+        "type": "ClickMatch",
+        "item_index": 0,
+        "offset": [0, -5]
+      },
+      "post_delay": 650,
+      "desc": "偶发剧情跳过确认弹窗，点击【确认】跳过"
+    },
+    {
+      "id": "DialogueSkip",
+      "name": "剧情对话跳过",
+      "color": "#38bdf8",
+      "priority": 94,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "white_or_edge",
+        "template": "dialogue_skip_icon.png",
+        "roi": [1045, 10, 100, 58],
+        "threshold": 0.62,
+        "multiscale_fallback": true
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 550,
+      "desc": "偶发剧情对话时，点击右上角【>>|】跳过对话"
+    },
+    {
       "id": "AutoCombatWait",
       "name": "自动战斗中",
       "color": "#ef4444",
@@ -193,6 +248,25 @@
       },
       "post_delay": 1200,
       "desc": "右下角出现【战斗】按钮时点击进入困难/超困难战斗"
+    },
+    {
+      "id": "CGDialogueNext",
+      "name": "CG 剧情点击继续",
+      "color": "#60a5fa",
+      "priority": 60,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "white_or_edge",
+        "template": "cg_dialogue_next_arrow.png",
+        "roi": [605, 635, 70, 68],
+        "threshold": 0.74
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [640, 520]
+      },
+      "post_delay": 420,
+      "desc": "偶发无【>>|】按钮的 CG 剧情时，识别底部居中白色菱形下箭头并点击翻页"
     }
   ]
 }
