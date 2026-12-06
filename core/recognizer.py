@@ -32,6 +32,23 @@ def _to_edge_mag(gray: np.ndarray) -> np.ndarray:
     return cv2.magnitude(gx, gy)
 
 
+def _safe_match_template(roi_img: np.ndarray, tpl_img: np.ndarray, min_patch_std: float = 3.0) -> Tuple[float, Tuple[int, int]]:
+    """防 OpenCV 5.x 除零误判的模板匹配：自动屏蔽局部方差过低（纯黑/纯白/纯平）的滑动窗口位置。"""
+    th, tw = tpl_img.shape[:2]
+    res = cv2.matchTemplate(roi_img, tpl_img, cv2.TM_CCOEFF_NORMED)
+
+    # 极速积分图/均值滤波计算每个滑动窗口内的局部方差，彻底屏蔽 ROI 内夹杂的纯黑墙体阴影块
+    f32 = roi_img.astype(np.float32, copy=False)
+    mean = cv2.boxFilter(f32, cv2.CV_32F, (tw, th), anchor=(0, 0), normalize=True, borderType=cv2.BORDER_CONSTANT)
+    sq_mean = cv2.boxFilter(f32 * f32, cv2.CV_32F, (tw, th), anchor=(0, 0), normalize=True, borderType=cv2.BORDER_CONSTANT)
+    rh, rw = res.shape[:2]
+    var_map = sq_mean[:rh, :rw] - mean[:rh, :rw] * mean[:rh, :rw]
+    res[var_map < (min_patch_std * min_patch_std)] = 0.0
+
+    _, max_v, _, max_loc = cv2.minMaxLoc(res)
+    return float(max(0.0, min(1.0, max_v))), (int(max_loc[0]), int(max_loc[1]))
+
+
 _CLAHE = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(4, 4))
 
 
@@ -104,9 +121,7 @@ class TemplateRecognizer:
             if tw >= self.ref_w or th >= self.ref_h:
                 continue
             resized_tpl = tpl_gray if abs(s - 1.0) < 1e-3 else cv2.resize(tpl_gray, (tw, th), interpolation=cv2.INTER_AREA)
-            res = cv2.matchTemplate(frame_gray, resized_tpl, cv2.TM_CCOEFF_NORMED)
-            _, max_v, _, (mx, my) = cv2.minMaxLoc(res)
-            sc = float(max(0.0, min(1.0, max_v)))
+            sc, (mx, my) = _safe_match_template(frame_gray, resized_tpl, min_patch_std=3.5)
             if sc > best_score:
                 best_score = sc
                 best_box = (mx, my, mx + tw, my + th)
@@ -156,20 +171,14 @@ class TemplateRecognizer:
         if mode == "robust_ui":
             cands = []
             # 1. 标准灰度
-            _, sg, _, lg = cv2.minMaxLoc(cv2.matchTemplate(roi_gray, tpl_gray, cv2.TM_CCOEFF_NORMED))
-            cands.append((float(sg), lg))
+            cands.append(_safe_match_template(roi_gray, tpl_gray, min_patch_std=3.5))
             # 2. CLAHE 局部对比度均衡（抗全白雪地 / 过曝高亮）
-            _, sc, _, lc = cv2.minMaxLoc(cv2.matchTemplate(_CLAHE.apply(roi_gray), tpl_clahe, cv2.TM_CCOEFF_NORMED))
-            cands.append((float(sc), lc))
+            cands.append(_safe_match_template(_CLAHE.apply(roi_gray), tpl_clahe, min_patch_std=3.5))
             # 3. Sobel 梯度边缘（抗背景色翻转）
             roi_edge = _to_edge_mag(roi_gray)
-            if float(roi_edge.std()) >= 2.0:
-                _, se, _, le = cv2.minMaxLoc(cv2.matchTemplate(roi_edge, tpl_edge, cv2.TM_CCOEFF_NORMED))
-                cands.append((float(se), le))
+            cands.append(_safe_match_template(roi_edge, tpl_edge, min_patch_std=2.5))
             # 4. 蓝色通道（B 通道天生抑制全黄强光眩光）
-            if float(roi_bgr[:, :, 0].std()) >= 3.0:
-                _, sb, _, lb = cv2.minMaxLoc(cv2.matchTemplate(roi_bgr[:, :, 0], tpl_bgr[:, :, 0], cv2.TM_CCOEFF_NORMED))
-                cands.append((float(sb), lb))
+            cands.append(_safe_match_template(roi_bgr[:, :, 0], tpl_bgr[:, :, 0], min_patch_std=3.5))
 
             best_s, (mx, my) = max(cands, key=lambda item: item[0])
             score = max(0.0, min(1.0, best_s))
@@ -182,19 +191,15 @@ class TemplateRecognizer:
                 passed=score >= threshold,
             )
 
-        res_gray = cv2.matchTemplate(roi_gray, tpl_gray, cv2.TM_CCOEFF_NORMED)
-        _, max_gray, _, loc_gray = cv2.minMaxLoc(res_gray)
-        max_gray = float(max(0.0, min(1.0, max_gray)))
+        max_gray, loc_gray = _safe_match_template(roi_gray, tpl_gray, min_patch_std=3.5)
 
         if mode in ("white_ui", "white_or_edge"):
             roi_wmask = _to_white_ui_mask(roi_bgr)
-            if np.count_nonzero(roi_wmask) < max(12, int(0.015 * tw * th)) or float(roi_wmask.std()) < 2.0:
+            if np.count_nonzero(roi_wmask) < max(12, int(0.015 * tw * th)):
                 w_score = 0.0
                 loc_w = loc_gray
             else:
-                res_mask = cv2.matchTemplate(roi_wmask, tpl_wmask, cv2.TM_CCOEFF_NORMED)
-                _, max_mask, _, loc_w = cv2.minMaxLoc(res_mask)
-                max_mask = float(max(0.0, min(1.0, max_mask)))
+                max_mask, loc_w = _safe_match_template(roi_wmask, tpl_wmask, min_patch_std=2.5)
                 w_score = 0.70 * max_mask + 0.30 * max_gray
 
             if mode == "white_ui":
@@ -203,12 +208,7 @@ class TemplateRecognizer:
             else:
                 # 融合 Sobel 梯度边缘分：暗图靠 white_ui，雪地白底靠 edge！
                 roi_edge = _to_edge_mag(roi_gray)
-                if float(roi_edge.std()) < 2.0:
-                    max_edge, loc_e = 0.0, loc_gray
-                else:
-                    res_edge = cv2.matchTemplate(roi_edge, tpl_edge, cv2.TM_CCOEFF_NORMED)
-                    _, max_edge, _, loc_e = cv2.minMaxLoc(res_edge)
-                    max_edge = float(max(0.0, min(1.0, max_edge)))
+                max_edge, loc_e = _safe_match_template(roi_edge, tpl_edge, min_patch_std=2.5)
                 if max_edge > w_score:
                     score = max_edge
                     mx, my = loc_e
@@ -217,13 +217,7 @@ class TemplateRecognizer:
                     mx, my = loc_w
         elif mode == "edge":
             roi_edge = _to_edge_mag(roi_gray)
-            if float(roi_edge.std()) < 2.0:
-                score, mx, my = 0.0, 0, 0
-            else:
-                res_edge = cv2.matchTemplate(roi_edge, tpl_edge, cv2.TM_CCOEFF_NORMED)
-                _, max_edge, _, loc_e = cv2.minMaxLoc(res_edge)
-                score = float(max(0.0, min(1.0, max_edge)))
-                mx, my = loc_e
+            score, (mx, my) = _safe_match_template(roi_edge, tpl_edge, min_patch_std=2.5)
         else:
             score = max_gray
             mx, my = loc_gray
