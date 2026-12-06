@@ -66,6 +66,63 @@
       "desc": "偶发剧情跳过确认弹窗，点击【确认】跳过"
     },
     {
+      "id": "HardGuideContinue",
+      "name": "指南点击继续进行",
+      "color": "#a78bfa",
+      "priority": 96,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["继续进行", "繼續進行"],
+        "exclude": ["前往游戏卡"],
+        "roi": [970, 610, 260, 100],
+        "threshold": 0.68
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 900,
+      "desc": "困难通关后弹出【指南】书本界面，点击右下角【继续进行】留在当前章节"
+    },
+    {
+      "id": "HardAcceptNextDiff",
+      "name": "弹窗领取极难探索",
+      "color": "#34d399",
+      "priority": 95,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["领取探索", "領取探索"],
+        "exclude": ["取消"],
+        "roi": [610, 460, 200, 90],
+        "threshold": 0.68
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 900,
+      "desc": "【极难难度 / 困难难度】确认弹窗，点击【领取探索】接取下一难度"
+    },
+    {
+      "id": "HardQuickExploreGo",
+      "name": "弹窗立刻前往快速探索",
+      "color": "#38bdf8",
+      "priority": 95,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["立刻前往"],
+        "exclude": ["取消"],
+        "roi": [610, 385, 210, 90],
+        "threshold": 0.68
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 1000,
+      "desc": "【进行快速探索】弹窗，点击【立刻前往】直接进入极难快速探索战斗界面"
+    },
+    {
       "id": "DialogueSkip",
       "name": "剧情对话跳过",
       "color": "#38bdf8",
@@ -267,6 +324,24 @@
       },
       "post_delay": 420,
       "desc": "偶发无【>>|】按钮的 CG 剧情时，识别底部居中白色菱形下箭头并点击翻页"
+    },
+    {
+      "id": "HardStartNextDiffQuest",
+      "name": "地图开启极难/困难任务",
+      "color": "#fbbf24",
+      "priority": 55,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["开始极难难度", "開始極難難度", "开始困难难度", "開始困難難度", "进行快速探索", "進行快速探索"],
+        "roi": [1000, 65, 270, 110],
+        "threshold": 0.65
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 1100,
+      "desc": "大地图右上角出现【开始极难难度】或【进行快速探索】时点击自动接取"
     }
   ]
 }
