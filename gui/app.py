@@ -299,73 +299,6 @@ class MainQuestBotApp:
         self.pipeline_tabs_frame.pack(side="left")
         self._rebuild_pipeline_tabs()
 
-        tk.Button(
-            tab_strip,
-            text="↻ 重载配置",
-            command=self._reload_pipeline,
-            bg=BG_ITEM,
-            fg=ACCENT_CYAN,
-            font=("Microsoft YaHei UI", 8, "bold"),
-            relief="flat",
-            padx=9,
-            pady=3,
-            cursor="hand2",
-        ).pack(side="left", padx=(10, 0))
-
-        tk.Button(
-            tab_strip,
-            text="🔍 扫描校准",
-            command=self._manual_env_scan,
-            bg=BG_ITEM,
-            fg="#4ade80",
-            font=("Microsoft YaHei UI", 8, "bold"),
-            relief="flat",
-            padx=9,
-            pady=3,
-            cursor="hand2",
-        ).pack(side="left", padx=(6, 0))
-
-        self.btn_trade_auto = tk.Button(
-            tab_strip,
-            text="▶ 自动跑商",
-            command=self._toggle_trade_auto,
-            bg=BG_ITEM,
-            fg="#facc15",
-            font=("Microsoft YaHei UI", 8, "bold"),
-            relief="flat",
-            padx=9,
-            pady=3,
-            cursor="hand2",
-        )
-        self.btn_trade_auto.pack(side="left", padx=(6, 0))
-
-        tk.Button(
-            tab_strip,
-            text="📊 跑商报表",
-            command=self._open_trade_report,
-            bg=BG_ITEM,
-            fg="#c084fc",
-            font=("Microsoft YaHei UI", 8, "bold"),
-            relief="flat",
-            padx=9,
-            pady=3,
-            cursor="hand2",
-        ).pack(side="left", padx=(6, 0))
-
-        self.btn_col_test = tk.Button(
-            tab_strip,
-            text="🧪 卡带顺序测试",
-            command=self._toggle_collection_test,
-            bg=BG_ITEM,
-            fg="#fb923c",
-            font=("Microsoft YaHei UI", 8, "bold"),
-            relief="flat",
-            padx=9,
-            pady=3,
-            cursor="hand2",
-        )
-        self.btn_col_test.pack(side="left", padx=(6, 0))
-
         self.btn_pin = tk.Button(
             tab_strip,
             text="📌 置顶: 开",
@@ -390,6 +323,83 @@ class MainQuestBotApp:
             pady=3,
         )
         self.lbl_status_pill.pack(side="right", padx=(0, 8))
+
+        tk.Frame(self.root, bg=BORDER_CARD, height=1).pack(fill="x")
+
+        # ========== 顶部 1.5：独立快捷工具栏（绝不被方案标签挤出视野） ==========
+        tool_strip = tk.Frame(self.root, bg="#101827", padx=14, pady=5)
+        tool_strip.pack(fill="x")
+
+        tk.Label(tool_strip, text="快捷工具", font=("Microsoft YaHei UI", 8), fg=TEXT_DIM, bg="#101827").pack(
+            side="left", padx=(0, 8)
+        )
+
+        tk.Button(
+            tool_strip,
+            text="↻ 重载配置",
+            command=self._reload_pipeline,
+            bg=BG_ITEM,
+            fg=ACCENT_CYAN,
+            font=("Microsoft YaHei UI", 8, "bold"),
+            relief="flat",
+            padx=10,
+            pady=3,
+            cursor="hand2",
+        ).pack(side="left", padx=(0, 6))
+
+        tk.Button(
+            tool_strip,
+            text="🔍 扫描校准",
+            command=self._manual_env_scan,
+            bg=BG_ITEM,
+            fg="#4ade80",
+            font=("Microsoft YaHei UI", 8, "bold"),
+            relief="flat",
+            padx=10,
+            pady=3,
+            cursor="hand2",
+        ).pack(side="left", padx=(0, 6))
+
+        self.btn_trade_auto = tk.Button(
+            tool_strip,
+            text="▶ 自动跑商",
+            command=self._toggle_trade_auto,
+            bg=BG_ITEM,
+            fg="#facc15",
+            font=("Microsoft YaHei UI", 8, "bold"),
+            relief="flat",
+            padx=10,
+            pady=3,
+            cursor="hand2",
+        )
+        self.btn_trade_auto.pack(side="left", padx=(0, 6))
+
+        tk.Button(
+            tool_strip,
+            text="📊 跑商报表",
+            command=self._open_trade_report,
+            bg=BG_ITEM,
+            fg="#c084fc",
+            font=("Microsoft YaHei UI", 8, "bold"),
+            relief="flat",
+            padx=10,
+            pady=3,
+            cursor="hand2",
+        ).pack(side="left", padx=(0, 6))
+
+        self.btn_col_test = tk.Button(
+            tool_strip,
+            text="🧪 卡带顺序测试",
+            command=self._toggle_collection_test,
+            bg="#7c2d12",
+            fg="#fed7aa",
+            font=("Microsoft YaHei UI", 8, "bold"),
+            relief="flat",
+            padx=10,
+            pady=3,
+            cursor="hand2",
+        )
+        self.btn_col_test.pack(side="left", padx=(0, 6))
 
         tk.Frame(self.root, bg=BORDER_CARD, height=1).pack(fill="x")
 
@@ -1220,7 +1230,7 @@ class MainQuestBotApp:
             self._col_test_running = False
             self._col_test_stop_flag = False
             try:
-                self.root.after(0, lambda: self.btn_col_test.configure(text="🧪 卡带顺序测试", bg=BG_ITEM, fg="#fb923c"))
+                self.root.after(0, lambda: self.btn_col_test.configure(text="🧪 卡带顺序测试", bg="#7c2d12", fg="#fed7aa"))
             except Exception:
                 pass
 
