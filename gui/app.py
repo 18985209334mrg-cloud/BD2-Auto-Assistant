@@ -1507,7 +1507,16 @@ class MainQuestBotApp:
             if self.var_safety_guards.get() and self._defeat_streak >= 3:
                 self._alarm_stop("连续战败 3 次，触发连败熔断保护，请调整阵容后再继续！")
                 return
-        elif node.node_id in ("CombatVictory", "AutoMovingSprint", "DialogueSkip", "CGDialogueNext", "QuestCompleteClear"):
+        elif node.node_id in (
+            "CombatVictory",
+            "AutoMovingSprint",
+            "DialogueSkip",
+            "CGDialogueNext",
+            "QuestCompleteClear",
+            "HardRewardDismiss",
+            "HardAutoProceed",
+            "HardStartBattle",
+        ):
             self._defeat_streak = 0
             self._last_progress_time = now
 

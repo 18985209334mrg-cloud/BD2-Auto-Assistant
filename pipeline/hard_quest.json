@@ -1,0 +1,198 @@
+{
+  "meta": {
+    "name": "困难 / 超困难主线全自动推图",
+    "version": "1.0.0",
+    "reference_resolution": [1280, 720],
+    "inspired_by": "MaaFramework Pipeline Protocol + Local RapidOCR"
+  },
+  "nodes": [
+    {
+      "id": "HardRewardDismiss",
+      "name": "领取金币/钻石奖励",
+      "color": "#facc15",
+      "priority": 100,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "white_or_edge",
+        "template": "hard_reward_banner.png",
+        "roi": [540, 185, 200, 85],
+        "threshold": 0.72
+      },
+      "ocr_fallback": {
+        "expected": ["REWARD", "点击画面即可返回", "點擊畫面即可返回"],
+        "threshold": 0.65,
+        "keep_point": true
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [640, 560]
+      },
+      "post_delay": 650,
+      "desc": "检测到【REWARD】金币/钻石领奖横幅时，点击屏幕空白区领奖返回"
+    },
+    {
+      "id": "AutoCombatWait",
+      "name": "自动战斗中",
+      "color": "#ef4444",
+      "priority": 90,
+      "recognition": {
+        "type": "TemplateMatchAny",
+        "items": [
+          {
+            "template": "auto_combat_end_btn.png",
+            "roi": [1085, 638, 170, 58],
+            "threshold": 0.72,
+            "mode": "gray"
+          },
+          {
+            "template": "auto_combat_tag.png",
+            "roi": [35, 602, 125, 60],
+            "threshold": 0.68,
+            "mode": "white_ui"
+          }
+        ]
+      },
+      "ocr_fallback": {
+        "expected": ["结束自动战斗", "結束自動戰鬥", "自动战斗", "自動戰鬥"],
+        "threshold": 0.65
+      },
+      "action": {
+        "type": "DoNothing"
+      },
+      "post_delay": 500,
+      "desc": "自动战斗中，静默等待战斗结束（优先级高于胜利与开战按钮，防误点取消）"
+    },
+    {
+      "id": "CombatVictory",
+      "name": "战斗胜利结算",
+      "color": "#c084fc",
+      "priority": 85,
+      "recognition": {
+        "type": "TemplateMatchAny",
+        "items": [
+          {
+            "template": "victory_leave_btn.png",
+            "roi": [1055, 640, 185, 60],
+            "threshold": 0.86,
+            "mode": "gray"
+          },
+          {
+            "template": "victory_banner.png",
+            "roi": [845, 8, 230, 92],
+            "threshold": 0.65,
+            "mode": "white_or_edge"
+          }
+        ]
+      },
+      "ocr_fallback": {
+        "expected": ["离开", "離開"],
+        "exclude": ["自动", "自動", "商店"],
+        "roi": [920, 560, 360, 160],
+        "threshold": 0.70
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [1145, 670]
+      },
+      "post_delay": 700,
+      "desc": "战斗胜利后点击右下角【离开】返回困难主线界面领奖"
+    },
+    {
+      "id": "CombatDefeat",
+      "name": "战斗失败继续",
+      "color": "#fb7185",
+      "priority": 82,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "gray",
+        "template": "defeat_banner.png",
+        "roi": [535, 145, 210, 82],
+        "threshold": 0.72
+      },
+      "ocr_fallback": {
+        "expected": ["再试一次", "再試一次", "战斗失败", "戰鬥失敗"],
+        "roi": [460, 120, 460, 580],
+        "threshold": 0.70,
+        "keep_point": true
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [766, 663]
+      },
+      "post_delay": 900,
+      "desc": "战败结算，点击继续（受 3 连败熔断保护）"
+    },
+    {
+      "id": "QuestCompleteClear",
+      "name": "章节通关领奖",
+      "color": "#f472b6",
+      "priority": 78,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "white_or_edge",
+        "template": "quest_complete_title.png",
+        "roi": [740, 225, 220, 75],
+        "threshold": 0.72
+      },
+      "ocr_fallback": {
+        "expected": ["任务完成", "任務完成", "主线完成", "主線完成"],
+        "threshold": 0.68
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [860, 480]
+      },
+      "post_delay": 900,
+      "desc": "困难/超困难整章完成领奖界面，点击继续"
+    },
+    {
+      "id": "HardAutoProceed",
+      "name": "点击自动进行",
+      "color": "#22c55e",
+      "priority": 70,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "gray",
+        "template": "hard_auto_proceed_btn.png",
+        "roi": [985, 640, 225, 65],
+        "threshold": 0.82
+      },
+      "ocr_fallback": {
+        "expected": ["自动进行", "自動進行"],
+        "roi": [960, 625, 260, 85],
+        "threshold": 0.70
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 1000,
+      "desc": "右下角出现【自动进行】时点击，自动跳过普通战斗/过场并直接领金币"
+    },
+    {
+      "id": "HardStartBattle",
+      "name": "点击开始战斗",
+      "color": "#38bdf8",
+      "priority": 65,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "gray",
+        "template": "hard_battle_btn.png",
+        "roi": [985, 640, 225, 65],
+        "threshold": 0.82
+      },
+      "ocr_fallback": {
+        "expected": ["战斗", "戰鬥"],
+        "exclude": ["自动", "自動", "结束", "結束"],
+        "roi": [960, 625, 260, 85],
+        "threshold": 0.70
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 1200,
+      "desc": "右下角出现【战斗】按钮时点击进入困难/超困难战斗"
+    }
+  ]
+}
