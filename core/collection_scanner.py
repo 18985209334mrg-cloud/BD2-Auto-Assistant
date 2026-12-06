@@ -1,14 +1,13 @@
-"""游戏卡珍藏集顺序扫描与测试引擎（独立测试模块，不修改现有困难推图管线）。
+"""游戏卡珍藏集顺序扫描与测试引擎（纯视觉状态机驱动，绝不盲等死秒数）。
 
-严格执行流程：
-1. 点击右上角 H (1198, 42) 进入主界面（若已在主界面或珍藏集则自动跳过）；
-2. 点击右下角 P 上方的卡带图标 (1130, 652) 进入【游戏卡珍藏集】；
-3. 自动向上滚动到最顶部（确认顶部出现【店长游戏卡】）；
-4. 自动向右拖拽剧情游戏卡行滚回最左侧（从第 1 章开始）；
-5. 严格按【从左往右】顺序逐张扫描剧情游戏卡：
-   - 记录所有已完成困难挑战的卡带到 collection_progress.json；
-   - 若当前屏全部已完成，则防误触平滑向左拖拽翻页继续扫描；
-   - 一旦遇到最左侧第一张未完成的卡带，精准点击进入挑战并结束测试。
+每一步动作前都必须先通过视觉（OpenCV 模板 + 离线 OCR）确认当前所处的真实画面状态：
+- STATE_FIELD：识别到右上角实体【H】房屋图标 -> 点击匹配到的 H 中心进入主界面
+- STATE_HOME：识别到主界面【返回战场】与【P】卡带区 -> 点击 P 上方卡带图标进入珍藏集
+- STATE_COL_NEED_TOP：识别到【游戏卡珍藏集】但顶部未露出【店长游戏卡】 -> 向上滚动到顶
+- STATE_COL_NEED_LEFT：顶部已露出【店长游戏卡】但剧情栏未滚回最左端 -> 向右拖拽回最左
+- STATE_COL_SCAN：已确认到顶且在最左端 -> 严格从左往右逐槽扫描，记录已完成章节到 collection_progress.json，
+                  命中首个未完成卡带立即点击进入；若本屏全完成则防误触左滑翻页继续扫描
+- STATE_LOADING：加载转场中（任何目标 UI 均未出现） -> 静默等待画面渲染，绝不盲点
 """
 
 from __future__ import annotations
@@ -25,13 +24,12 @@ import numpy as np
 
 from core.ocr_engine import get_ocr_engine
 
-# 到顶后（可见顶部「店长游戏卡 3/3」），「剧情游戏卡」行 6 个卡带槽位中心 X 坐标（1280x720）
 _STORY_ROW_SLOTS_X = (178, 364, 549, 734, 920, 1105)
 _STORY_ROW_CENTER_Y = 365
 
 
 class CollectionOrderTester:
-    """严格从左往右扫描剧情游戏卡带并持久化记录已完成进度的独立测试器。"""
+    """纯视觉状态机驱动的珍藏集卡带顺序扫描测试器。"""
 
     def __init__(
         self,
@@ -45,7 +43,7 @@ class CollectionOrderTester:
     ) -> None:
         self.project_root = project_root
         self.record_path = os.path.join(project_root, "collection_progress.json")
-        self.badge_tpl_path = os.path.join(project_root, "assets", "templates", "hard_collection_badge.png")
+        self.tpl_dir = os.path.join(project_root, "assets", "templates")
         self.grab_frame_720 = grab_frame_720
         self.click_720 = click_720
         self.drag_720 = drag_720
@@ -54,12 +52,15 @@ class CollectionOrderTester:
         self.log = log
         self.ocr = get_ocr_engine()
 
-        self._badge_tpl_gray: Optional[np.ndarray] = None
-        if os.path.exists(self.badge_tpl_path):
-            raw = np.fromfile(self.badge_tpl_path, dtype=np.uint8)
-            bgr = cv2.imdecode(raw, cv2.IMREAD_COLOR)
-            if bgr is not None:
-                self._badge_tpl_gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        self._tpl_h = self._load_gray("hud_home_h_btn.png")
+        self._tpl_badge = self._load_gray("hard_collection_badge.png")
+
+    def _load_gray(self, fname: str) -> Optional[np.ndarray]:
+        p = os.path.join(self.tpl_dir, fname)
+        if not os.path.exists(p):
+            return None
+        bgr = cv2.imdecode(np.fromfile(p, dtype=np.uint8), cv2.IMREAD_COLOR)
+        return cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) if bgr is not None else None
 
     def _sleep(self, sec: float) -> bool:
         end = time.perf_counter() + sec
@@ -69,24 +70,43 @@ class CollectionOrderTester:
             time.sleep(0.05)
         return not self.is_stopped()
 
-    def _is_in_collection(self, f720: np.ndarray) -> bool:
+    # ---------------- 纯视觉状态识别器 ----------------
+    def detect_hud_h(self, f720: np.ndarray) -> Optional[Tuple[int, int, float]]:
+        """视觉确认大地图右上角【H】房屋按钮是否真实可见，返回 (cx, cy, score)。"""
+        if self._tpl_h is None:
+            return None
+        roi = cv2.cvtColor(f720[6:85, 1145:1255], cv2.COLOR_BGR2GRAY)
+        if float(roi.std()) < 4.0:
+            return None
+        _, sc, _, (mx, my) = cv2.minMaxLoc(cv2.matchTemplate(roi, self._tpl_h, cv2.TM_CCOEFF_NORMED))
+        if sc >= 0.72:
+            th, tw = self._tpl_h.shape[:2]
+            return 1145 + mx + tw // 2, 6 + my + th // 2, float(sc)
+        return None
+
+    def detect_home_screen(self, f720: np.ndarray) -> bool:
+        """视觉确认当前是否处于四主界面（识别右下角【返回战场】或底部【抽抽乐/珍藏集】）。"""
+        boxes = self.ocr.detect_texts(f720, roi=[880, 620, 240, 95])
+        txt = "".join(b.text for b in boxes)
+        if ("返回战场" in txt) or ("返回戰場" in txt):
+            return True
+        b_left = self.ocr.detect_texts(f720, roi=[70, 645, 380, 65])
+        txt_l = "".join(b.text for b in b_left)
+        return ("抽抽乐" in txt_l) or ("珍藏集" in txt_l)
+
+    def detect_collection_screen(self, f720: np.ndarray) -> bool:
+        """视觉确认当前左上角是否为【游戏卡珍藏集】界面。"""
         boxes = self.ocr.detect_texts(f720, roi=[120, 10, 260, 65])
         txt = "".join(b.text for b in boxes)
         return ("珍藏集" in txt) or ("游戏卡" in txt) or ("遊戲卡" in txt)
 
-    def _is_in_home(self, f720: np.ndarray) -> bool:
-        boxes = self.ocr.detect_texts(f720, roi=[900, 620, 220, 90])
-        txt = "".join(b.text for b in boxes)
-        return ("返回战场" in txt) or ("返回戰場" in txt)
-
-    def _is_at_top_of_collection(self, f720: np.ndarray) -> bool:
-        """确认珍藏集已滚到最顶部（能完整看到顶部「店长游戏卡」标题）。"""
-        boxes = self.ocr.detect_texts(f720, roi=[70, 75, 260, 55])
+    def detect_collection_at_top(self, f720: np.ndarray) -> bool:
+        """视觉确认珍藏集已滚到最顶部（顶部完整出现【店长游戏卡】）。"""
+        boxes = self.ocr.detect_texts(f720, roi=[70, 75, 280, 55])
         txt = "".join(b.text for b in boxes)
         return ("店长" in txt) or ("店長" in txt) or ("3/3" in txt)
 
     def _read_slot_chapter_num(self, f720: np.ndarray, sx: int) -> Optional[int]:
-        """尝试 OCR 读取卡带左上角圆形序号（如 1~20）。"""
         x1 = max(0, sx - 85)
         x2 = min(1280, sx - 32)
         boxes = self.ocr.detect_texts(f720, roi=[x1, 305, x2 - x1, 46])
@@ -99,16 +119,14 @@ class CollectionOrderTester:
         return None
 
     def _check_slot_has_hard_badge(self, f720: np.ndarray, sx: int) -> Tuple[bool, float]:
-        """检测指定槽位下方 (y=412..456) 是否有【[II] 可进行困难难度】红白标签。"""
-        if self._badge_tpl_gray is None:
+        if self._tpl_badge is None:
             return False, 0.0
         x1 = max(0, sx - 95)
         x2 = min(1280, sx + 95)
-        roi = f720[412:456, x1:x2]
-        if roi.shape[0] < self._badge_tpl_gray.shape[0] or roi.shape[1] < self._badge_tpl_gray.shape[1]:
+        roi = cv2.cvtColor(f720[412:456, x1:x2], cv2.COLOR_BGR2GRAY)
+        if roi.shape[0] < self._tpl_badge.shape[0] or roi.shape[1] < self._tpl_badge.shape[1]:
             return False, 0.0
-        rg = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
-        _, sc, _, _ = cv2.minMaxLoc(cv2.matchTemplate(rg, self._badge_tpl_gray, cv2.TM_CCOEFF_NORMED))
+        _, sc, _, _ = cv2.minMaxLoc(cv2.matchTemplate(roi, self._tpl_badge, cv2.TM_CCOEFF_NORMED))
         score = float(max(0.0, min(1.0, sc)))
         return score >= 0.72, score
 
@@ -126,142 +144,140 @@ class CollectionOrderTester:
             pass
 
     def run(self) -> None:
-        self.log("[卡带顺序测试] 启动！开始执行：H进主界面 -> P上方进珍藏集 -> 滚到顶 -> 滚到最左 -> 从左往右顺序扫描。")
-        f = self.grab_frame_720()
-        if f is None:
-            self.log("[卡带顺序测试] 未获取到游戏画面，请确保游戏窗口未最小化。")
-            return
+        self.log("[卡带顺序测试] 纯视觉状态机启动！每步均先确认真实画面再操作，绝不盲点。")
 
-        # ---------- 步骤 1：如果不在主界面也不在珍藏集，先点右上角 H (1198, 42) 并轮询等待主界面加载完成 ----------
-        if not self._is_in_collection(f) and not self._is_in_home(f):
-            self.log("[卡带顺序测试] 步骤1：点击右上角 H (1198, 42) 进入主界面（智能等待加载）...")
-            self.click_720(1198, 42)
-            entered_home = False
-            for wait_i in range(16):  # 最多等待 ~8 秒
-                if not self._sleep(0.5):
-                    return
-                f = self.grab_frame_720()
-                if f is None:
-                    continue
-                if self._is_in_collection(f) or self._is_in_home(f):
-                    entered_home = True
-                    break
-                if wait_i == 6:
-                    self.log("[卡带顺序测试] 主界面尚未加载完成，补点一次右上角 H (1198, 42)...")
-                    self.click_720(1198, 42)
-            if not entered_home:
-                self.log("[卡带顺序测试] 等待进入主界面超时，停止测试（请确认当前在大地图且未在对话/战斗中）。")
-                return
-
-        # ---------- 步骤 2：在主界面点击右下角 P 上方的卡带图标 (1130, 652) 并轮询等待进入珍藏集 ----------
-        if f is not None and not self._is_in_collection(f):
-            self.log("[卡带顺序测试] 步骤2：已进入主界面，点击右下角 P 上方卡带图标 (1130, 652) 进入游戏卡珍藏集...")
-            self.click_720(1130, 652)
-            entered_col = False
-            for wait_i in range(16):  # 最多等待 ~8 秒
-                if not self._sleep(0.5):
-                    return
-                f = self.grab_frame_720()
-                if f is None:
-                    continue
-                if self._is_in_collection(f):
-                    entered_col = True
-                    break
-                if wait_i == 6:
-                    self.log("[卡带顺序测试] 珍藏集尚未打开，补点一次 P 上方卡带图标 (1130, 652)...")
-                    self.click_720(1130, 652)
-            if not entered_col:
-                self.log("[卡带顺序测试] 等待打开【游戏卡珍藏集】超时，停止测试。")
-                return
-
-        # ---------- 步骤 3：垂直向上滚动到最顶部（露出「店长游戏卡」） ----------
-        self.log("[卡带顺序测试] 步骤3：向上滚动珍藏集至最顶部...")
-        for attempt in range(4):
-            if self.is_stopped():
-                return
-            f = self.grab_frame_720()
-            if f is not None and self._is_at_top_of_collection(f):
-                self.log("[卡带顺序测试] 已确认到达珍藏集最顶部（检测到【店长游戏卡】）。")
-                break
-            # 先滚轮向上，再补一次平滑向下拖拽确保兼容各种滚轮灵敏度
-            self.scroll_720(640, 380, 6)
-            if not self._sleep(0.4):
-                return
-            self.drag_720(640, 200, 640, 580, 0.42)
-            if not self._sleep(0.75):
-                return
-
-        # ---------- 步骤 4：剧情游戏卡行滚回最左侧（向右平滑拖拽，直到画面静止） ----------
-        self.log("[卡带顺序测试] 步骤4：将【剧情游戏卡】栏平滑滚回最左侧（从第 1 章开始）...")
-        prev_row: Optional[np.ndarray] = None
-        for step_idx in range(6):
-            if self.is_stopped():
-                return
-            f = self.grab_frame_720()
-            if f is None:
-                return
-            cur_row = cv2.cvtColor(f[310:425, 100:1180], cv2.COLOR_BGR2GRAY)
-            if prev_row is not None:
-                diff = float(np.mean(np.abs(cur_row.astype(np.int16) - prev_row.astype(np.int16))))
-                if diff < 2.2:
-                    self.log(f"[卡带顺序测试] 剧情卡带栏已稳定回到最左侧（第 {step_idx} 次拖拽后静止）。")
-                    break
-            prev_row = cur_row
-            # 从左向右拖（220 -> 1080），把最左边的第 1 章拖出来
-            self.drag_720(220, _STORY_ROW_CENTER_Y, 1080, _STORY_ROW_CENTER_Y, 0.48)
-            if not self._sleep(0.85):
-                return
-
-        # ---------- 步骤 5：严格从左往右逐张扫描，记录已完成，找到第一张未完成卡带并进入 ----------
+        at_left_confirmed = False
+        prev_left_row: Optional[np.ndarray] = None
+        last_scan_row: Optional[np.ndarray] = None
         completed_chapters: List[int] = []
-        last_page_row: Optional[np.ndarray] = None
+        scan_page = 0
+        idle_ticks = 0
+        last_action_ts = 0.0
 
-        for page in range(1, 6):
-            if self.is_stopped():
-                return
+        while not self.is_stopped():
             f = self.grab_frame_720()
             if f is None:
-                return
-
-            cur_row = cv2.cvtColor(f[310:425, 100:1180], cv2.COLOR_BGR2GRAY)
-            if last_page_row is not None:
-                diff = float(np.mean(np.abs(cur_row.astype(np.int16) - last_page_row.astype(np.int16))))
-                if diff < 2.2:
-                    self.log("[卡带顺序测试] 已扫描到剧情游戏卡最右侧底部，所有可见卡带均已完成！")
-                    self._save_progress(completed_chapters, None, "全部剧情卡带困难已完成")
+                if not self._sleep(0.25):
                     return
-            last_page_row = cur_row
+                continue
 
-            self.log(f"[卡带顺序测试] 步骤5：正在从左往右扫描第 {page} 屏剧情卡带...")
-            page_base_idx = (page - 1) * 4
-            for slot_idx, sx in enumerate(_STORY_ROW_SLOTS_X, 1):
-                if self.is_stopped():
-                    return
-                has_badge, sc = self._check_slot_has_hard_badge(f, sx)
-                chap_num = self._read_slot_chapter_num(f, sx) or (page_base_idx + slot_idx)
+            now = time.perf_counter()
 
-                if has_badge:
-                    self.log(
-                        f"[卡带顺序测试] >>> 命中首个未完成卡带：第 {chap_num} 章 (槽位#{slot_idx}, x={sx}, 标签分={sc*100:.1f}%) -> 点击进入！"
-                    )
-                    self._save_progress(completed_chapters, chap_num, f"锁定第 {chap_num} 章并进入挑战")
-                    self.click_720(sx, _STORY_ROW_CENTER_Y)
-                    self._sleep(1.0)
-                    self.log(
-                        f"[卡带顺序测试] 测试完成！已记录完成章节 {sorted(set(completed_chapters))} -> collection_progress.json"
-                    )
+            # ========== 状态 1：已在【游戏卡珍藏集】界面 ==========
+            if self.detect_collection_screen(f):
+                idle_ticks = 0
+
+                # 子状态 1A：尚未滚到最顶部（未看到「店长游戏卡」）
+                if not self.detect_collection_at_top(f):
+                    if now - last_action_ts < 0.7:
+                        if not self._sleep(0.15):
+                            return
+                        continue
+                    self.log("[视觉确认:珍藏集未到顶] 未见【店长游戏卡】，向上滚动到最顶部...")
+                    self.scroll_720(640, 380, 6)
+                    if not self._sleep(0.3):
+                        return
+                    self.drag_720(640, 200, 640, 580, 0.42)
+                    last_action_ts = time.perf_counter()
+                    if not self._sleep(0.45):
+                        return
+                    continue
+
+                # 子状态 1B：已到顶，但尚未确认剧情卡带栏已滚回最左侧
+                if not at_left_confirmed:
+                    cur_row = cv2.cvtColor(f[310:425, 100:1180], cv2.COLOR_BGR2GRAY)
+                    first_num = self._read_slot_chapter_num(f, _STORY_ROW_SLOTS_X[0])
+                    if first_num == 1:
+                        at_left_confirmed = True
+                        self.log("[视觉确认:已在最左侧] 最左槽位识别到第 1 章卡带，开始从左往右扫描！")
+                    elif prev_left_row is not None and float(
+                        np.mean(np.abs(cur_row.astype(np.int16) - prev_left_row.astype(np.int16)))
+                    ) < 2.2:
+                        at_left_confirmed = True
+                        self.log("[视觉确认:已在最左侧] 剧情卡带栏画面已触左边界静止，开始从左往右扫描！")
+                    else:
+                        prev_left_row = cur_row
+                        self.log("[视觉确认:珍藏集已到顶] 将【剧情游戏卡】栏向右拖拽滚回最左侧...")
+                        self.drag_720(220, _STORY_ROW_CENTER_Y, 1080, _STORY_ROW_CENTER_Y, 0.48)
+                        if not self._sleep(0.75):
+                            return
+                        continue
+
+                # 子状态 1C：已到顶 + 已在最左 -> 严格从左往右逐槽扫描
+                cur_row = cv2.cvtColor(f[310:425, 100:1180], cv2.COLOR_BGR2GRAY)
+                if last_scan_row is not None and float(
+                    np.mean(np.abs(cur_row.astype(np.int16) - last_scan_row.astype(np.int16)))
+                ) < 2.2:
+                    self.log("[卡带顺序测试] 已扫描到剧情游戏卡最右端，所有可见卡带均已完成困难！")
+                    self._save_progress(completed_chapters, None, "全部可见剧情卡带困难已完成")
                     return
-                else:
+                last_scan_row = cur_row
+                scan_page += 1
+                self.log(f"[视觉确认:扫描第 {scan_page} 屏] 严格从左往右检查 6 个卡带槽位...")
+
+                page_base = (scan_page - 1) * 4
+                for slot_idx, sx in enumerate(_STORY_ROW_SLOTS_X, 1):
+                    if self.is_stopped():
+                        return
+                    has_badge, sc = self._check_slot_has_hard_badge(f, sx)
+                    chap_num = self._read_slot_chapter_num(f, sx) or (page_base + slot_idx)
+                    if has_badge:
+                        self.log(
+                            f"[卡带顺序测试] >>> 命中首个未完成卡带：第 {chap_num} 章 (槽位#{slot_idx}, x={sx}, 标签分={sc*100:.1f}%) -> 点击进入！"
+                        )
+                        self._save_progress(completed_chapters, chap_num, f"锁定第 {chap_num} 章并进入挑战")
+                        self.click_720(sx, _STORY_ROW_CENTER_Y)
+                        self._sleep(0.8)
+                        self.log(
+                            f"[卡带顺序测试] 测试完成！已完成章节 {sorted(set(completed_chapters))} 已记录至 collection_progress.json"
+                        )
+                        return
                     if chap_num not in completed_chapters:
                         completed_chapters.append(chap_num)
-                    self.log(f"[卡带顺序测试]   ✓ 第 {chap_num} 章 (槽位#{slot_idx}, x={sx}) 已完成困难（标签分={sc*100:.1f}%），已记录。")
+                    self.log(
+                        f"[卡带顺序测试]   ✓ 第 {chap_num} 章 (槽位#{slot_idx}, x={sx}) 已完成困难（标签分={sc*100:.1f}%），已记录。"
+                    )
 
-            # 本屏 6 张卡带全部已完成 -> 平滑向左拖拽翻页继续从左往右扫描
-            self._save_progress(completed_chapters, None, f"第 {page} 屏全部完成，继续左滑翻页")
-            self.log(f"[卡带顺序测试] 第 {page} 屏全部已完成，平滑向左拖拽翻出后续卡带...")
-            self.drag_720(1080, _STORY_ROW_CENTER_Y, 260, _STORY_ROW_CENTER_Y, 0.52)
-            if not self._sleep(0.95):
+                self._save_progress(completed_chapters, None, f"第 {scan_page} 屏全部完成，左滑翻页")
+                if scan_page >= 5:
+                    self.log("[卡带顺序测试] 已达到最大翻页扫描次数，测试结束。")
+                    return
+                self.log(f"[卡带顺序测试] 第 {scan_page} 屏全部已完成，防误触平滑向左拖拽翻出后续卡带...")
+                self.drag_720(1080, _STORY_ROW_CENTER_Y, 260, _STORY_ROW_CENTER_Y, 0.52)
+                if not self._sleep(0.85):
+                    return
+                continue
+
+            # ========== 状态 2：视觉确认在【四主界面】 ==========
+            if self.detect_home_screen(f):
+                idle_ticks = 0
+                if now - last_action_ts >= 1.2:
+                    self.log("[视觉确认:主界面] 检测到【返回战场】，点击右下角 P 上方卡带图标 (1130, 652)...")
+                    self.click_720(1130, 652)
+                    last_action_ts = time.perf_counter()
+                if not self._sleep(0.3):
+                    return
+                continue
+
+            # ========== 状态 3：视觉确认在【大地图】（右上角实体 H 图标可见） ==========
+            h_hit = self.detect_hud_h(f)
+            if h_hit is not None:
+                idle_ticks = 0
+                hx, hy, hsc = h_hit
+                if now - last_action_ts >= 1.5:
+                    self.log(f"[视觉确认:大地图] 识别到右上角 H 图标 ({hsc*100:.0f}%) -> 点击 ({hx}, {hy}) 进入主界面...")
+                    self.click_720(hx, hy)
+                    last_action_ts = time.perf_counter()
+                if not self._sleep(0.3):
+                    return
+                continue
+
+            # ========== 状态 4：加载转场中（静默等待，绝不盲点） ==========
+            idle_ticks += 1
+            if idle_ticks % 10 == 0:
+                self.log(f"[视觉确认:转场加载中] 画面切换中，静默等待目标 UI 出现（已等 {idle_ticks * 0.25:.1f}s）...")
+            if idle_ticks >= 80:  # 超过 20 秒完全无目标界面才超时退出
+                self.log("[卡带顺序测试] 超过 20 秒未检测到大地图 / 主界面 / 珍藏集，已自动安全停止。")
                 return
-
-        self._save_progress(completed_chapters, None, "扫描达到最大页数上限")
-        self.log(f"[卡带顺序测试] 扫描结束，已记录完成章节：{sorted(set(completed_chapters))}")
+            if not self._sleep(0.25):
+                return
