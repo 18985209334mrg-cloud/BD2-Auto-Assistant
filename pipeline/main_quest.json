@@ -177,6 +177,25 @@
       "desc": "章节主线完成领奖界面，任意点击继续（支持 OCR 自动识别）"
     },
     {
+      "id": "CGDialogueNext",
+      "name": "CG 剧情点击继续",
+      "color": "#60a5fa",
+      "priority": 68,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "white_or_edge",
+        "template": "cg_dialogue_next_arrow.png",
+        "roi": [605, 635, 70, 68],
+        "threshold": 0.74
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [640, 520]
+      },
+      "post_delay": 420,
+      "desc": "无【>>|】跳过按钮的 CG 过场剧情：识别底部正中白色菱形下箭头并持续点击翻页"
+    },
+    {
       "id": "AutoMovingSprint",
       "name": "自动跑图冲刺",
       "color": "#22c55e",

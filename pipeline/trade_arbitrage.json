@@ -1,0 +1,119 @@
+{
+  "meta": {
+    "name": "商业跑商套利（买菜/料理/高价售卖）",
+    "version": "1.0.0",
+    "reference_resolution": [1280, 720],
+    "inspired_by": "MaaFramework Pipeline + Local RapidOCR Trade Arbitrage"
+  },
+  "nodes": [
+    {
+      "id": "TradeConfirmPopup",
+      "name": "跑商通用确认弹窗",
+      "color": "#f59e0b",
+      "priority": 100,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["确认", "確認", "购买", "購買", "出售", "全部购买"],
+        "exclude": ["取消", "一键购买全部收藏"],
+        "roi": [520, 380, 340, 220],
+        "threshold": 0.68
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 700,
+      "desc": "自动确认购买/出售/料理完成弹窗"
+    },
+    {
+      "id": "TradeOneClickBuyFav",
+      "name": "一键购买全部收藏",
+      "color": "#38bdf8",
+      "priority": 90,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["一键购买全部收藏", "一鍵購買全部收藏"],
+        "roi": [780, 620, 320, 90],
+        "threshold": 0.68
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 1100,
+      "desc": "在商店购买界面（砍价 60% 后）自动点击右下角【★ 一键购买全部收藏】扫光白名单食材"
+    },
+    {
+      "id": "TradeOpenPriceList",
+      "name": "打开价目表查行情",
+      "color": "#c084fc",
+      "priority": 82,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["价目表", "價目表"],
+        "roi": [780, 620, 260, 90],
+        "threshold": 0.68
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 900,
+      "desc": "在商店出售界面打开【价目表】扫描当日高价收购行情"
+    },
+    {
+      "id": "TradeCookClickMax",
+      "name": "料理数量拉满(MAX)",
+      "color": "#22c55e",
+      "priority": 75,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["MAX"],
+        "roi": [420, 520, 260, 110],
+        "threshold": 0.72
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 450,
+      "desc": "进入高利润料理详情页后，自动点击【MAX】拉满可制作份数"
+    },
+    {
+      "id": "TradeCookExecute",
+      "name": "执行料理制作",
+      "color": "#4ade80",
+      "priority": 70,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["料理"],
+        "roi": [680, 600, 340, 100],
+        "threshold": 0.70
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 1400,
+      "desc": "点击右下角【料理】按钮批量制作高利食品"
+    },
+    {
+      "id": "TradeOneClickSell",
+      "name": "高价商品一键出售",
+      "color": "#fb7185",
+      "priority": 65,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["一键出售", "一鍵出售"],
+        "roi": [920, 620, 260, 90],
+        "threshold": 0.70
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 1000,
+      "desc": "达到高价日时点击【一键出售】批量出货（平时建议先在左侧取消勾选，待高价日开启）"
+    }
+  ]
+}

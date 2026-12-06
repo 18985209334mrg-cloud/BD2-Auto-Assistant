@@ -53,6 +53,7 @@ from core.controller import (
 from core.ocr_engine import get_ocr_engine
 from core.pipeline_engine import PipelineEngine, PipelineEvalResult, discover_pipelines
 from core.scanner import EnvironmentScanner
+from core.trade_engine import TradeArbitrageEngine
 
 INPUT_MODE_CHOICES = [
     ("sendmessage_cursor", "SendMessage 后台 (推荐)"),
@@ -115,6 +116,7 @@ class MainQuestBotApp:
 
         self.config = ConfigStore(os.path.join(project_root, "config.json"))
         self.scanner = EnvironmentScanner(os.path.join(project_root, "calibration.json"))
+        self.trade_engine = TradeArbitrageEngine(project_root)
         self._pipelines: List[Tuple[str, str, str]] = discover_pipelines(self.pipeline_dir)
         if not self._pipelines:
             raise FileNotFoundError(f"未在 {self.pipeline_dir} 下找到任何 .json 任务配置文件！")
@@ -309,6 +311,32 @@ class MainQuestBotApp:
             command=self._manual_env_scan,
             bg=BG_ITEM,
             fg="#4ade80",
+            font=("Microsoft YaHei UI", 8, "bold"),
+            relief="flat",
+            padx=9,
+            pady=3,
+            cursor="hand2",
+        ).pack(side="left", padx=(6, 0))
+
+        tk.Button(
+            tab_strip,
+            text="💰 跑商扫描",
+            command=self._manual_trade_scan,
+            bg=BG_ITEM,
+            fg="#facc15",
+            font=("Microsoft YaHei UI", 8, "bold"),
+            relief="flat",
+            padx=9,
+            pady=3,
+            cursor="hand2",
+        ).pack(side="left", padx=(6, 0))
+
+        tk.Button(
+            tab_strip,
+            text="📊 跑商报表",
+            command=self._open_trade_report,
+            bg=BG_ITEM,
+            fg="#c084fc",
             font=("Microsoft YaHei UI", 8, "bold"),
             relief="flat",
             padx=9,
@@ -958,6 +986,69 @@ class MainQuestBotApp:
         self.scanner.record_learned_roi(node_id, box_720)
         self._log(f"[自学习锚点] 已为当前显示器记住 [{node_id}] 新位置 {box_720}，后续直接极速命中。")
 
+    def _manual_trade_scan(self) -> None:
+        """一键扫描当前游戏界面（自动识别金币 / 价目表行情 / 商店收藏星标 / 出售库存 / 料理可制作数）。"""
+        threading.Thread(target=self._run_trade_scan_worker, daemon=True).start()
+
+    def _run_trade_scan_worker(self) -> None:
+        with self._lock:
+            raw = self._latest_raw_bgr.copy() if self._latest_raw_bgr is not None else None
+        if raw is None:
+            self._log("[跑商扫描] 尚未获取到游戏画面，请先确保游戏窗口未最小化。")
+            return
+
+        prof = self.scanner.profile
+        fh, fw = raw.shape[:2]
+        c_rect = prof.content_rect if (prof.has_letterbox and prof.client_size == (fw, fh)) else None
+        f720 = self.engine.recognizer.normalize_frame(raw, content_rect=c_rect)
+
+        gold = self.trade_engine.read_gold(f720)
+        if gold is not None:
+            self._log(f"[跑商扫描] 当前金币：{gold:,}")
+
+        # 1. 尝试解析价目表弹窗
+        quotes = self.trade_engine.parse_price_list_page(f720)
+        if quotes:
+            highs = [q for q in quotes if q.current_percent >= self.trade_engine.sell_min_percent]
+            summary = " | ".join(f"{q.name}({q.current_percent}%/{q.best_day or '-'})" for q in quotes)
+            self._log(f"[价目表扫描] 本页 {len(quotes)} 项：{summary}")
+            if highs:
+                self._log(f"[高价发现!] 命中 {len(highs)} 项 ≥{self.trade_engine.sell_min_percent}%：" + ", ".join(q.name for q in highs))
+            return
+
+        # 2. 检测顶部是「购买」/「出售」还是「料理」界面
+        head_boxes = get_ocr_engine().detect_texts(f720, roi=[120, 10, 260, 60])
+        head_txt = "".join(b.text for b in head_boxes)
+        if "购买" in head_txt or "購買" in head_txt:
+            stars = self.trade_engine.inspect_shop_buy_stars(f720)
+            to_light = [s.name for s in stars if s.is_target and not s.is_yellow]
+            to_dim = [s.name for s in stars if (not s.is_target) and s.is_yellow]
+            self._log(
+                f"[商店采购扫描] 识别到 {len(stars)} 样商品 | 需点亮黄星: {to_light or '无'} | 建议取消黄星: {to_dim or '无'}"
+            )
+        elif "出售" in head_txt:
+            invs = self.trade_engine.inspect_shop_sell_page(f720)
+            top_high = [i for i in invs if i.percent >= 115]
+            self._log(
+                f"[出售页盘点] 读到 {len(invs)} 样库存（累计 {len(self.trade_engine.session.inventory_snapshot)} 样）"
+                + (f" | 高价(≥115%): " + ", ".join(f"{i.name}({i.percent}%)" for i in top_high[:6]) if top_high else "")
+            )
+        elif "料理" in head_txt:
+            slots = self.trade_engine.inspect_cook_grid(f720)
+            craftable = sum(1 for s in slots if s.craftable)
+            self._log(f"[料理界面扫描] 共 {len(slots)} 个食谱，可制作 {craftable} 道，缺材料 {len(slots) - craftable} 道。")
+        else:
+            self._log("[跑商扫描] 请切到商店「购买」「出售」「价目表」或「料理」界面后再点扫描。")
+
+    def _open_trade_report(self) -> None:
+        """导出并直接在默认浏览器中打开可视化 HTML 跑商收益汇总报表。"""
+        try:
+            rpt = self.trade_engine.export_html_report()
+            self._log(f"[跑商报表] 已生成汇总报表：{rpt}")
+            os.startfile(rpt)
+        except Exception as exc:
+            self._log(f"[跑商报表] 打开失败：{exc}")
+
     def _toggle_topmost_btn(self) -> None:
         self.var_topmost.set(not self.var_topmost.get())
         self._apply_topmost()
@@ -1372,7 +1463,7 @@ class MainQuestBotApp:
             if self.var_safety_guards.get() and self._defeat_streak >= 3:
                 self._alarm_stop("连续战败 3 次，触发连败熔断保护，请调整阵容后再继续！")
                 return
-        elif node.node_id in ("CombatVictory", "AutoMovingSprint", "DialogueSkip", "QuestCompleteClear"):
+        elif node.node_id in ("CombatVictory", "AutoMovingSprint", "DialogueSkip", "CGDialogueNext", "QuestCompleteClear"):
             self._defeat_streak = 0
             self._last_progress_time = now
 
