@@ -245,12 +245,25 @@ def detect_active_content_rect(frame_bgr: np.ndarray) -> Tuple[Tuple[int, int, i
     while (w - 1 - right) < max_trim_x and int(gray[:, right].max()) < 14 and float(gray[:, right].std()) < 3.5:
         right -= 1
 
+    # 真正的 Letterbox/Pillarbox 必然是【上下同时对称】或【左右同时对称】黑边；
+    # 若本身已是标准 16:9 (如 1920x1080 / 2560x1440) 且单边暗景导致不对称，直接维持全画幅，防误裁暗夜景！
+    trim_top = top
+    trim_bottom = h - 1 - bottom
+    trim_left = left
+    trim_right = w - 1 - right
+    is_sym_tb = (trim_top >= 8 and trim_bottom >= 8 and abs(trim_top - trim_bottom) <= max(16, int(h * 0.04)))
+    is_sym_lr = (trim_left >= 8 and trim_right >= 8 and abs(trim_left - trim_right) <= max(16, int(w * 0.04)))
+    aspect = w / float(max(1, h))
+    if (1.74 <= aspect <= 1.82) and not (is_sym_tb or is_sym_lr):
+        return (0, 0, w, h), False
+    if not (is_sym_tb or is_sym_lr):
+        return (0, 0, w, h), False
+
     cw = right - left + 1
     ch = bottom - top + 1
 
-    # 如果检测出的黑边太窄（< 6px）或裁切后面积异常，维持全画幅
-    trimmed = top + (h - 1 - bottom) + left + (w - 1 - right)
-    if trimmed < 8 or cw < int(w * 0.55) or ch < int(h * 0.55):
+    # 如果裁切后面积异常，维持全画幅
+    if cw < int(w * 0.55) or ch < int(h * 0.55):
         return (0, 0, w, h), False
 
     return (left, top, cw, ch), True

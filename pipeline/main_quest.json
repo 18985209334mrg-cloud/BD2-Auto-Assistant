@@ -51,8 +51,7 @@
         "mode": "white_or_edge",
         "template": "dialogue_skip_icon.png",
         "roi": [1045, 10, 100, 58],
-        "threshold": 0.58,
-        "multiscale_fallback": true
+        "threshold": 0.58
       },
       "action": {
         "type": "ClickMatch",
@@ -240,8 +239,7 @@
         "mode": "robust_ui",
         "template": "interact_f_hud.png",
         "roi": [905, 555, 72, 72],
-        "threshold": 0.78,
-        "multiscale_fallback": true
+        "threshold": 0.78
       },
       "action": {
         "type": "ClickPoint",

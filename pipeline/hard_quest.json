@@ -150,8 +150,7 @@
         "mode": "white_or_edge",
         "template": "dialogue_skip_icon.png",
         "roi": [1045, 10, 100, 58],
-        "threshold": 0.62,
-        "multiscale_fallback": true
+        "threshold": 0.62
       },
       "action": {
         "type": "ClickMatch",
