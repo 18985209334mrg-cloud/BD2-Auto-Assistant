@@ -39,20 +39,21 @@ BD2_MainQuest_Auto/
 
 ## 快速开始
 
-### 1. 环境准备（Windows 10/11 + Python 3.10+）
+### 方式一：绿色免安装版（推荐，无需安装 Python）
+
+1. 前往右侧 **[Releases](../../releases)** 页面下载最新 `BD2_Auto_Assistant_Win64.zip` 并解压；
+2. 直接双击 `BD2_Auto_Assistant.exe` 即可启动（如游戏以管理员权限运行，请右键选择 **以管理员身份运行**）。
+
+### 方式二：源码运行（Windows 10/11 + Python 3.10+）
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-### 2. 启动运行
+直接双击 `启动脚本.bat` 或运行 `.\.venv\Scripts\python.exe main.py`。
 
-直接双击 `启动脚本.bat`（如果游戏以管理员权限运行，请右键选择 **以管理员身份运行**），或命令行执行：
-
-```powershell
-.\.venv\Scripts\python.exe main.py
-```
+> 自行打包绿色版：运行 `.\.venv\Scripts\python.exe build_release.py`，会在 `release/` 生成 `BD2_Auto_Assistant_Win64.zip`。
 
 启动后软件会自动扫描显示器、DPI 与游戏窗口；点击顶部 **「🔍 扫描校准」** 可随时重新校准，按 `F8` 开始/暂停任务。
 

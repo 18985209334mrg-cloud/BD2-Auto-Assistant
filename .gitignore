@@ -16,6 +16,11 @@ verify_on_video.py
 *.log
 *.mp4
 
-# IDE
+# IDE & 打包产物
 .vscode/
 .idea/
+build/
+dist/
+release/
+*.spec
+*.zip
