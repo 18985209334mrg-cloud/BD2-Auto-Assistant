@@ -132,29 +132,47 @@ class CollectionOrderTester:
             self.log("[卡带顺序测试] 未获取到游戏画面，请确保游戏窗口未最小化。")
             return
 
-        # ---------- 步骤 1：如果不在主界面也不在珍藏集，先点右上角 H (1198, 42) ----------
+        # ---------- 步骤 1：如果不在主界面也不在珍藏集，先点右上角 H (1198, 42) 并轮询等待主界面加载完成 ----------
         if not self._is_in_collection(f) and not self._is_in_home(f):
-            self.log("[卡带顺序测试] 步骤1：点击右上角 H (1198, 42) 进入主界面...")
+            self.log("[卡带顺序测试] 步骤1：点击右上角 H (1198, 42) 进入主界面（智能等待加载）...")
             self.click_720(1198, 42)
-            if not self._sleep(1.6):
-                return
-            f = self.grab_frame_720()
-            if f is None:
+            entered_home = False
+            for wait_i in range(16):  # 最多等待 ~8 秒
+                if not self._sleep(0.5):
+                    return
+                f = self.grab_frame_720()
+                if f is None:
+                    continue
+                if self._is_in_collection(f) or self._is_in_home(f):
+                    entered_home = True
+                    break
+                if wait_i == 6:
+                    self.log("[卡带顺序测试] 主界面尚未加载完成，补点一次右上角 H (1198, 42)...")
+                    self.click_720(1198, 42)
+            if not entered_home:
+                self.log("[卡带顺序测试] 等待进入主界面超时，停止测试（请确认当前在大地图且未在对话/战斗中）。")
                 return
 
-        # ---------- 步骤 2：在主界面点击右下角 P 上方的卡带图标 (1130, 652) ----------
-        if not self._is_in_collection(f):
-            self.log("[卡带顺序测试] 步骤2：点击右下角 P 上方卡带图标 (1130, 652) 进入游戏卡珍藏集...")
+        # ---------- 步骤 2：在主界面点击右下角 P 上方的卡带图标 (1130, 652) 并轮询等待进入珍藏集 ----------
+        if f is not None and not self._is_in_collection(f):
+            self.log("[卡带顺序测试] 步骤2：已进入主界面，点击右下角 P 上方卡带图标 (1130, 652) 进入游戏卡珍藏集...")
             self.click_720(1130, 652)
-            if not self._sleep(1.6):
+            entered_col = False
+            for wait_i in range(16):  # 最多等待 ~8 秒
+                if not self._sleep(0.5):
+                    return
+                f = self.grab_frame_720()
+                if f is None:
+                    continue
+                if self._is_in_collection(f):
+                    entered_col = True
+                    break
+                if wait_i == 6:
+                    self.log("[卡带顺序测试] 珍藏集尚未打开，补点一次 P 上方卡带图标 (1130, 652)...")
+                    self.click_720(1130, 652)
+            if not entered_col:
+                self.log("[卡带顺序测试] 等待打开【游戏卡珍藏集】超时，停止测试。")
                 return
-            f = self.grab_frame_720()
-            if f is None:
-                return
-
-        if not self._is_in_collection(f):
-            self.log("[卡带顺序测试] 未检测到【游戏卡珍藏集】标题，停止测试（请确认当前游戏画面状态）。")
-            return
 
         # ---------- 步骤 3：垂直向上滚动到最顶部（露出「店长游戏卡」） ----------
         self.log("[卡带顺序测试] 步骤3：向上滚动珍藏集至最顶部...")
