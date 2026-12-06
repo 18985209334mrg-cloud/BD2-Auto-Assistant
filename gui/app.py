@@ -48,12 +48,13 @@ from core.controller import (
     list_visible_windows,
     press_key,
     press_key_background,
+    scroll_window,
     user32,
 )
 from core.ocr_engine import get_ocr_engine
 from core.pipeline_engine import PipelineEngine, PipelineEvalResult, discover_pipelines
 from core.scanner import EnvironmentScanner
-from core.trade_engine import TradeArbitrageEngine
+from core.trade_engine import TradeArbitrageEngine, TradeAutoRunner
 
 INPUT_MODE_CHOICES = [
     ("sendmessage_cursor", "SendMessage 后台 (推荐)"),
@@ -135,6 +136,8 @@ class MainQuestBotApp:
         # 运行状态
         self._stop_app = False
         self._running = False
+        self._trade_running = False
+        self._trade_stop_flag = False
         self._smart_mode = True
         self._selected_hwnd: Optional[int] = None
         self._smart_locked_title = ""
@@ -318,10 +321,10 @@ class MainQuestBotApp:
             cursor="hand2",
         ).pack(side="left", padx=(6, 0))
 
-        tk.Button(
+        self.btn_trade_auto = tk.Button(
             tab_strip,
-            text="💰 跑商扫描",
-            command=self._manual_trade_scan,
+            text="▶ 自动跑商",
+            command=self._toggle_trade_auto,
             bg=BG_ITEM,
             fg="#facc15",
             font=("Microsoft YaHei UI", 8, "bold"),
@@ -329,7 +332,8 @@ class MainQuestBotApp:
             padx=9,
             pady=3,
             cursor="hand2",
-        ).pack(side="left", padx=(6, 0))
+        )
+        self.btn_trade_auto.pack(side="left", padx=(6, 0))
 
         tk.Button(
             tab_strip,
@@ -986,59 +990,96 @@ class MainQuestBotApp:
         self.scanner.record_learned_roi(node_id, box_720)
         self._log(f"[自学习锚点] 已为当前显示器记住 [{node_id}] 新位置 {box_720}，后续直接极速命中。")
 
-    def _manual_trade_scan(self) -> None:
-        """一键扫描当前游戏界面（自动识别金币 / 价目表行情 / 商店收藏星标 / 出售库存 / 料理可制作数）。"""
-        threading.Thread(target=self._run_trade_scan_worker, daemon=True).start()
-
-    def _run_trade_scan_worker(self) -> None:
-        with self._lock:
-            raw = self._latest_raw_bgr.copy() if self._latest_raw_bgr is not None else None
-        if raw is None:
-            self._log("[跑商扫描] 尚未获取到游戏画面，请先确保游戏窗口未最小化。")
+    def _toggle_trade_auto(self) -> None:
+        """一键启动/停止全自动跑商执行器（支持 F9 与左上角急停联动）。"""
+        if self._trade_running:
+            self._trade_stop_flag = True
+            self._log("[自动跑商] 正在请求安全停止...")
             return
 
-        prof = self.scanner.profile
-        fh, fw = raw.shape[:2]
-        c_rect = prof.content_rect if (prof.has_letterbox and prof.client_size == (fw, fh)) else None
-        f720 = self.engine.recognizer.normalize_frame(raw, content_rect=c_rect)
+        if self._running:
+            self.stop_running()
+        self._trade_stop_flag = False
+        self._trade_running = True
+        try:
+            self.btn_trade_auto.configure(text="■ 停止跑商", bg="#991b1b", fg="#ffffff")
+        except Exception:
+            pass
+        threading.Thread(target=self._run_trade_auto_worker, daemon=True).start()
 
-        gold = self.trade_engine.read_gold(f720)
-        if gold is not None:
-            self._log(f"[跑商扫描] 当前金币：{gold:,}")
+    def _run_trade_auto_worker(self) -> None:
+        def _grab_720() -> Optional[np.ndarray]:
+            with self._lock:
+                raw = self._latest_raw_bgr.copy() if self._latest_raw_bgr is not None else None
+            if raw is None:
+                return None
+            prof = self.scanner.profile
+            fh, fw = raw.shape[:2]
+            c_rect = prof.content_rect if (prof.has_letterbox and prof.client_size == (fw, fh)) else None
+            return self.engine.recognizer.normalize_frame(raw, content_rect=c_rect)
 
-        # 1. 尝试解析价目表弹窗
-        quotes = self.trade_engine.parse_price_list_page(f720)
-        if quotes:
-            highs = [q for q in quotes if q.current_percent >= self.trade_engine.sell_min_percent]
-            summary = " | ".join(f"{q.name}({q.current_percent}%/{q.best_day or '-'})" for q in quotes)
-            self._log(f"[价目表扫描] 本页 {len(quotes)} 项：{summary}")
-            if highs:
-                self._log(f"[高价发现!] 命中 {len(highs)} 项 ≥{self.trade_engine.sell_min_percent}%：" + ", ".join(q.name for q in highs))
-            return
+        def _map_720(x720: int, y720: int) -> Optional[Tuple[int, int, Tuple[int, int, int, int]]]:
+            rect = self._get_capture_rect()
+            if rect is None:
+                return None
+            left, top, right, bottom = rect
+            w, h = right - left, bottom - top
+            prof = self.scanner.profile
+            if prof.has_letterbox and prof.client_size == (w, h):
+                cx, cy = prof.map_720_to_client(x720, y720, self.engine.ref_w, self.engine.ref_h)
+            else:
+                cx = int(round(x720 * w / float(self.engine.ref_w)))
+                cy = int(round(y720 * h / float(self.engine.ref_h)))
+            return cx, cy, rect
 
-        # 2. 检测顶部是「购买」/「出售」还是「料理」界面
-        head_boxes = get_ocr_engine().detect_texts(f720, roi=[120, 10, 260, 60])
-        head_txt = "".join(b.text for b in head_boxes)
-        if "购买" in head_txt or "購買" in head_txt:
-            stars = self.trade_engine.inspect_shop_buy_stars(f720)
-            to_light = [s.name for s in stars if s.is_target and not s.is_yellow]
-            to_dim = [s.name for s in stars if (not s.is_target) and s.is_yellow]
-            self._log(
-                f"[商店采购扫描] 识别到 {len(stars)} 样商品 | 需点亮黄星: {to_light or '无'} | 建议取消黄星: {to_dim or '无'}"
+        def _click_720(x720: int, y720: int) -> None:
+            mapped = _map_720(x720, y720)
+            if mapped is None:
+                return
+            cx, cy, rect = mapped
+            input_mode = self._get_input_mode_key()
+            if input_mode != "sendinput" and self._selected_hwnd is not None:
+                click_window_background(self._selected_hwnd, cx, cy, method=input_mode)
+            else:
+                click_screen(rect[0] + cx, rect[1] + cy)
+
+        def _scroll_720(x720: int, y720: int, notches: int) -> None:
+            mapped = _map_720(x720, y720)
+            if mapped is None:
+                return
+            cx, cy, rect = mapped
+            use_bg = self._get_input_mode_key() != "sendinput"
+            scroll_window(self._selected_hwnd, cx, cy, notches=notches, use_background=use_bg, win_rect=rect)
+
+        def _is_stopped() -> bool:
+            if self._stop_app or self._trade_stop_flag:
+                return True
+            mx, my = get_cursor_pos()
+            if mx <= 4 and my <= 4:
+                self._trade_stop_flag = True
+                self._log("[自动跑商] 检测到鼠标甩至最左上角，触发紧急急停！")
+                return True
+            return False
+
+        try:
+            runner = TradeAutoRunner(
+                engine=self.trade_engine,
+                grab_frame_720=_grab_720,
+                click_720=_click_720,
+                scroll_720=_scroll_720,
+                is_stopped=_is_stopped,
+                log=self._log,
             )
-        elif "出售" in head_txt:
-            invs = self.trade_engine.inspect_shop_sell_page(f720)
-            top_high = [i for i in invs if i.percent >= 115]
-            self._log(
-                f"[出售页盘点] 读到 {len(invs)} 样库存（累计 {len(self.trade_engine.session.inventory_snapshot)} 样）"
-                + (f" | 高价(≥115%): " + ", ".join(f"{i.name}({i.percent}%)" for i in top_high[:6]) if top_high else "")
-            )
-        elif "料理" in head_txt:
-            slots = self.trade_engine.inspect_cook_grid(f720)
-            craftable = sum(1 for s in slots if s.craftable)
-            self._log(f"[料理界面扫描] 共 {len(slots)} 个食谱，可制作 {craftable} 道，缺材料 {len(slots) - craftable} 道。")
-        else:
-            self._log("[跑商扫描] 请切到商店「购买」「出售」「价目表」或「料理」界面后再点扫描。")
+            runner.run_auto_detect()
+        except Exception as exc:
+            self._log(f"[自动跑商] 执行异常：{exc}")
+        finally:
+            self._trade_running = False
+            self._trade_stop_flag = False
+            try:
+                self.root.after(0, lambda: self.btn_trade_auto.configure(text="▶ 自动跑商", bg=BG_ITEM, fg="#facc15"))
+            except Exception:
+                pass
 
     def _open_trade_report(self) -> None:
         """导出并直接在默认浏览器中打开可视化 HTML 跑商收益汇总报表。"""
@@ -1227,6 +1268,9 @@ class MainQuestBotApp:
         self.root.after(0, self.stop_running)
 
     def stop_running(self) -> None:
+        if self._trade_running:
+            self._trade_stop_flag = True
+            self._log("■ 已触发自动跑商停止。")
         if self._running:
             self._running = False
             self.btn_start.configure(text="▶ 开始任务 (F8)", bg=ACCENT_BLUE)

@@ -27,6 +27,7 @@ WA_ACTIVE = 1
 WM_MOUSEMOVE = 0x0200
 WM_LBUTTONDOWN = 0x0201
 WM_LBUTTONUP = 0x0202
+WM_MOUSEWHEEL = 0x020A
 WM_KEYDOWN = 0x0100
 WM_KEYUP = 0x0101
 WM_CHAR = 0x0102
@@ -68,6 +69,7 @@ INPUT_KEYBOARD = 1
 MOUSEEVENTF_MOVE = 0x0001
 MOUSEEVENTF_LEFTDOWN = 0x0002
 MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_WHEEL = 0x0800
 MOUSEEVENTF_VIRTUALDESK = 0x4000
 MOUSEEVENTF_ABSOLUTE = 0x8000
 KEYEVENTF_SCANCODE = 0x0008
@@ -568,3 +570,58 @@ def press_key_background(hwnd: int, key_name: str, hold_sec: float = 0.08) -> No
         user32.SendMessageW(hwnd, WM_CHAR, vk, lparam_down)
     time.sleep(hold_sec)
     user32.SendMessageW(hwnd, WM_KEYUP, vk, lparam_up)
+
+
+def scroll_window(
+    hwnd: Optional[int],
+    client_x: int,
+    client_y: int,
+    notches: int = -3,
+    use_background: bool = True,
+    win_rect: Optional[Tuple[int, int, int, int]] = None,
+) -> None:
+    """在指定客户区坐标处执行鼠标滚轮翻页（notches < 0 向下滚动，> 0 向上滚动）。
+
+    注：Win32 WM_MOUSEWHEEL 的 lParam 必须为屏幕绝对坐标（而非客户区坐标）。
+    """
+    wheel_delta = int(notches * 120)
+    if use_background and hwnd:
+        pt = POINT(int(client_x), int(client_y))
+        has_screen = bool(user32.ClientToScreen(hwnd, ctypes.byref(pt)))
+        orig_x, orig_y = get_cursor_pos()
+        sx = pt.x if has_screen else int(client_x)
+        sy = pt.y if has_screen else int(client_y)
+        wparam = (wheel_delta & 0xFFFF) << 16
+        lparam = ((sy & 0xFFFF) << 16) | (sx & 0xFFFF)
+        try:
+            user32.SendMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE, 0)
+            if has_screen:
+                user32.SetCursorPos(sx, sy)
+            user32.SendMessageW(hwnd, WM_MOUSEWHEEL, wparam, lparam)
+            time.sleep(0.05)
+        finally:
+            if has_screen:
+                user32.SetCursorPos(orig_x, orig_y)
+        return
+
+    # 前台 SendInput 滚轮模式
+    if win_rect is not None:
+        sx = win_rect[0] + int(client_x)
+        sy = win_rect[1] + int(client_y)
+        user32.SetCursorPos(sx, sy)
+        time.sleep(0.03)
+    inp = INPUT(
+        type=INPUT_MOUSE,
+        union=INPUT_UNION(
+            mi=MOUSEINPUT(
+                dx=0,
+                dy=0,
+                mouseData=ctypes.c_uint32(wheel_delta & 0xFFFFFFFF).value,
+                dwFlags=MOUSEEVENTF_WHEEL,
+                time=0,
+                dwExtraInfo=None,
+            )
+        ),
+    )
+    user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+    time.sleep(0.05)
