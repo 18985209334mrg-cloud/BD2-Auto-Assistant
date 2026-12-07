@@ -310,10 +310,10 @@ class CollectionOrderTester:
                         self.log(
                             f"[视觉确认:已触左边界] 剧情卡带栏已静止 (相似度={row_sim*100:.1f}%, 第1章={p1_sc*100:.1f}%)，开始从左往右扫描！"
                         )
-                    elif left_drag_tries >= 4:
+                    elif left_drag_tries >= 7:
                         at_left_confirmed = True
                         self.log(
-                            f"[卡带顺序测试] 右拖达 4 次上限 (第1章={p1_sc*100:.1f}%, 相似度={row_sim*100:.1f}%)，开始扫描当前可见卡带。"
+                            f"[卡带顺序测试] 右拖达 7 次上限 (第1章={p1_sc*100:.1f}%, 相似度={row_sim*100:.1f}%)，开始扫描当前可见卡带。"
                         )
                     else:
                         prev_left_row = cur_row
@@ -467,35 +467,67 @@ class CollectionOrderTester:
                         return
                     continue
 
-                # ---------- 阶段 2（完整盘点已完成）：从左往右找到首个未完成卡带并点击进入 ----------
+                # ---------- 阶段 2（完整盘点已完成）：精确核对章节号，双向定位到 first_unfinished_chapter 再点击 ----------
                 re_align_top = False
                 visible_xs = self._detect_visible_story_cards(f)
+                raw_nums_2: List[Optional[int]] = [self._read_slot_chapter_num(f, sx) for sx in visible_xs]
+                votes_2: Dict[int, int] = {}
+                for i_s, n_val in enumerate(raw_nums_2):
+                    if n_val is not None:
+                        b_cand = n_val - i_s
+                        if 1 <= b_cand <= 20:
+                            votes_2[b_cand] = votes_2.get(b_cand, 0) + 1
+
+                if votes_2:
+                    base_2 = max(votes_2.items(), key=lambda kv: (kv[1], -kv[0]))[0]
+                else:
+                    is_p1_now, _, _ = self.detect_pack01_at_left(f)
+                    base_2 = 1 if is_p1_now else 0
+
+                target_ch = first_unfinished_chapter or 1
+                if base_2 > 0:
+                    min_ch = base_2
+                    max_ch = base_2 + len(visible_xs) - 1
+                    if target_ch < min_ch:
+                        self.log(f"[精准定位] 当前屏为第 {min_ch}~{max_ch} 章，目标为第 {target_ch} 章 -> 继续向右拖拽回拉...")
+                        self.drag_720(220, _STORY_ROW_CENTER_Y, 1080, _STORY_ROW_CENTER_Y, 0.48)
+                        if not self._sleep(0.8):
+                            return
+                        continue
+                    if target_ch > max_ch:
+                        self.log(f"[精准定位] 当前屏为第 {min_ch}~{max_ch} 章，目标为第 {target_ch} 章 -> 继续向左拖拽翻页...")
+                        self.drag_720(1080, _STORY_ROW_CENTER_Y, 260, _STORY_ROW_CENTER_Y, 0.52)
+                        if not self._sleep(0.85):
+                            return
+                        continue
+
                 for slot_idx, sx in enumerate(visible_xs, 1):
                     if self.is_stopped():
                         return
+                    chap_num = (base_2 + slot_idx - 1) if base_2 > 0 else (self._read_slot_chapter_num(f, sx) or 0)
+                    if chap_num != target_ch:
+                        continue
                     has_badge, sc = self._check_slot_has_hard_badge(f, sx)
-                    if has_badge:
-                        check_f = self.grab_frame_720()
-                        if check_f is not None and not self.detect_collection_at_top(check_f):
-                            self.log("[实时顶部守护] 点击前复检发现画面已偏离顶部，取消点击并立即滚回最顶部！")
-                            re_align_top = True
-                            break
-                        chap_num = self._read_slot_chapter_num(f, sx) or first_unfinished_chapter or slot_idx
-                        snap_enter = self._save_scan_snapshot(
-                            f,
-                            0,
-                            [{"slot_idx": slot_idx, "slot_x": sx, "chapter": chap_num, "completed": False, "badge_score": sc}],
-                            tag="enter",
-                        )
-                        self.log(
-                            f"[卡带顺序测试] >>> 精准进入首个未完成卡带：第 {chap_num} 章 (x={sx}, 标签分={sc*100:.1f}%) | 截图={os.path.basename(snap_enter)}"
-                        )
-                        self.click_720(sx, _STORY_ROW_CENTER_Y)
-                        self._sleep(0.8)
-                        return
+                    check_f = self.grab_frame_720()
+                    if check_f is not None and not self.detect_collection_at_top(check_f):
+                        self.log("[实时顶部守护] 点击前复检发现画面已偏离顶部，取消点击并立即滚回最顶部！")
+                        re_align_top = True
+                        break
+                    snap_enter = self._save_scan_snapshot(
+                        f,
+                        0,
+                        [{"slot_idx": slot_idx, "slot_x": sx, "chapter": chap_num, "completed": not has_badge, "badge_score": sc}],
+                        tag="enter",
+                    )
+                    self.log(
+                        f"[卡带顺序测试] >>> 精准核对并进入首个未完成卡带：第 {chap_num} 章 (x={sx}, 标签分={sc*100:.1f}%) | 截图={os.path.basename(snap_enter)}"
+                    )
+                    self.click_720(sx, _STORY_ROW_CENTER_Y)
+                    self._sleep(0.8)
+                    return
                 if re_align_top:
                     continue
-                self.drag_720(1080, _STORY_ROW_CENTER_Y, 260, _STORY_ROW_CENTER_Y, 0.52)
+                self.drag_720(220, _STORY_ROW_CENTER_Y, 1080, _STORY_ROW_CENTER_Y, 0.48)
                 if not self._sleep(0.85):
                     return
                 continue
