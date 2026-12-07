@@ -600,16 +600,20 @@ def step_select_next_hard_card(
         log=log,
     )
 
-    # 1. 实时动态查找【剧情游戏卡】标题的真实 Y 坐标（兼容顶部、默认未到顶、或任意误滚动位置）
-    boxes = helper.ocr.detect_texts(frame_720, roi=[60, 75, 340, 490])
+    # 1. 实时动态查找第 2 行【剧情游戏卡 20/20】标题的真实 Y 坐标
+    # 注意：第 1 行【店长游戏卡 3/3】副标题含“主线剧情游戏卡”，必须严格排除“店长/主线/3/3”且要求 y >= 150！
+    boxes = helper.ocr.detect_texts(frame_720, roi=[60, 145, 360, 420])
     title_y: Optional[int] = None
     for b in boxes:
-        if ("剧情游戏卡" in b.text) or ("劇情遊戲卡" in b.text) or ("20/20" in b.text):
+        t = b.text
+        if any(ex in t for ex in ("店长", "店長", "主线", "主線", "3/3", "角色", "战斗玩法")):
+            continue
+        if ("20/20" in t) or ("过往" in t) or ("過往" in t) or ("剧情游戏卡" in t) or ("劇情遊戲卡" in t):
             title_y = b.center[1]
             break
 
     # 只有当【剧情游戏卡】整行已经完全滚出可视区时，才向上滚回
-    if title_y is None or title_y < 85 or title_y > 540:
+    if title_y is None or title_y < 145 or title_y > 540:
         log("[珍藏集选章] 未在可视区找到【剧情游戏卡】行，向上滚回顶部寻找...")
         scroll_720(640, 420, 12)
         time.sleep(0.25)
