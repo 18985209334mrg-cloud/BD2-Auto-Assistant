@@ -109,16 +109,19 @@ class CollectionOrderTester:
         txt = "".join(b.text for b in boxes)
         return ("店长" in txt) or ("店長" in txt) or ("3/3" in txt)
 
-    def detect_pack01_at_left(self, f720: np.ndarray) -> Tuple[bool, float]:
-        """视觉实体确认第 1 章卡带《血骑士》已稳稳位于最左侧槽位。"""
+    def detect_pack01_at_left(self, f720: np.ndarray) -> Tuple[bool, float, int]:
+        """视觉实体确认第 1 章卡带《血骑士》已位于最左侧，并返回 (是否命中, 分数, 实际行中心Y)。"""
         if self._tpl_pack1 is None:
-            return False, 0.0
-        roi = cv2.cvtColor(f720[300:430, 85:275], cv2.COLOR_BGR2GRAY)
+            return False, 0.0, _STORY_ROW_CENTER_Y
+        y_off, x_off = 220, 40
+        roi = cv2.cvtColor(f720[y_off:480, x_off:360], cv2.COLOR_BGR2GRAY)
         if roi.shape[0] < self._tpl_pack1.shape[0] or roi.shape[1] < self._tpl_pack1.shape[1]:
-            return False, 0.0
-        _, sc, _, _ = cv2.minMaxLoc(cv2.matchTemplate(roi, self._tpl_pack1, cv2.TM_CCOEFF_NORMED))
+            return False, 0.0, _STORY_ROW_CENTER_Y
+        _, sc, _, (_mx, my) = cv2.minMaxLoc(cv2.matchTemplate(roi, self._tpl_pack1, cv2.TM_CCOEFF_NORMED))
         score = float(max(0.0, min(1.0, sc)))
-        return score >= 0.72, score
+        th = self._tpl_pack1.shape[0]
+        center_y = y_off + my + th // 2
+        return score >= 0.70, score, center_y
 
     @staticmethod
     def _row_similarity(a: np.ndarray, b: np.ndarray) -> float:
@@ -261,28 +264,37 @@ class CollectionOrderTester:
 
                 # 子状态 1B：已到顶，但尚未确认剧情卡带栏已滚回最左侧
                 if not at_left_confirmed:
-                    cur_row = cv2.cvtColor(f[310:425, 100:1180], cv2.COLOR_BGR2GRAY)
-                    is_p1, p1_sc = self.detect_pack01_at_left(f)
+                    cur_row = cv2.cvtColor(f[280:450, 100:1180], cv2.COLOR_BGR2GRAY)
+                    is_p1, p1_sc, p1_cy = self.detect_pack01_at_left(f)
                     row_sim = self._row_similarity(cur_row, prev_left_row) if prev_left_row is not None else 0.0
 
                     if is_p1:
                         at_left_confirmed = True
-                        self.log(f"[视觉确认:已在最左侧] 实体匹配到第 1 章卡带 ({p1_sc*100:.1f}%)，开始从左往右扫描！")
-                    elif prev_left_row is not None and row_sim >= 0.96:
+                        self.log(
+                            f"[视觉确认:已在最左侧] 实体匹配到第 1 章卡带 ({p1_sc*100:.1f}%, y={p1_cy})，开始从左往右扫描！"
+                        )
+                    elif prev_left_row is not None and row_sim >= 0.94:
                         at_left_confirmed = True
                         self.log(
                             f"[视觉确认:已触左边界] 剧情卡带栏已静止 (相似度={row_sim*100:.1f}%, 第1章={p1_sc*100:.1f}%)，开始从左往右扫描！"
                         )
-                    elif left_drag_tries >= 6:
+                    elif left_drag_tries >= 4:
                         at_left_confirmed = True
                         self.log(
-                            f"[卡带顺序测试] 右拖达 6 次上限 (第1章={p1_sc*100:.1f}%, 相似度={row_sim*100:.1f}%)，开始扫描当前可见卡带。"
+                            f"[卡带顺序测试] 右拖达 4 次上限 (第1章={p1_sc*100:.1f}%, 相似度={row_sim*100:.1f}%)，开始扫描当前可见卡带。"
                         )
                     else:
                         prev_left_row = cur_row
                         left_drag_tries += 1
+                        # 保存本次回最左前的追踪截图，方便精准回溯拖拽效果
+                        try:
+                            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+                            lp = os.path.join(self.snap_dir, f"left_{ts}_try{left_drag_tries}.jpg")
+                            cv2.imencode(".jpg", f, [int(cv2.IMWRITE_JPEG_QUALITY), 85])[1].tofile(lp)
+                        except Exception:
+                            pass
                         self.log(
-                            f"[视觉确认:珍藏集已到顶] 第 {left_drag_tries} 次向右拖拽滚回最左 (第1章={p1_sc*100:.1f}%)..."
+                            f"[视觉确认:珍藏集已到顶] 第 {left_drag_tries} 次向右拖拽滚回最左 (第1章={p1_sc*100:.1f}%, 相似度={row_sim*100:.1f}%)..."
                         )
                         self.drag_720(220, _STORY_ROW_CENTER_Y, 1080, _STORY_ROW_CENTER_Y, 0.48)
                         if not self._sleep(0.75):
