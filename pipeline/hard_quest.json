@@ -67,42 +67,52 @@
       "desc": "偶发剧情跳过确认弹窗，点击【确认】跳过"
     },
     {
-      "id": "HardGuideContinue",
-      "name": "指南-困难完点继续进行",
-      "color": "#a78bfa",
-      "priority": 97,
-      "recognition": {
-        "type": "OCRMatch",
-        "expected": ["可进行", "可進行"],
-        "exclude": ["困难", "极难", "困難", "極難"],
-        "roi": [455, 330, 150, 85],
-        "threshold": 0.65
-      },
-      "action": {
-        "type": "ClickPoint",
-        "point": [1100, 662]
-      },
-      "post_delay": 900,
-      "desc": "指南界面检测到左页【极难】为【可进行】时，点击右下角【继续进行】接着挑战极难"
-    },
-    {
       "id": "HardGuideGoCollection",
       "name": "指南-极难完前往珍藏集",
       "color": "#f472b6",
-      "priority": 96,
+      "priority": 97,
       "recognition": {
-        "type": "TemplateMatch",
+        "type": "TemplateMatchAll",
         "mode": "gray",
-        "template": "guide_veryhard_checked.png",
-        "roi": [445, 330, 110, 65],
-        "threshold": 0.86
+        "items": [
+          {
+            "template": "guide_go_collection_btn.png",
+            "roi": [965, 535, 275, 175],
+            "threshold": 0.78
+          },
+          {
+            "template": "guide_veryhard_checked.png",
+            "roi": [445, 330, 110, 65],
+            "threshold": 0.86
+          }
+        ]
       },
       "action": {
-        "type": "ClickPoint",
-        "point": [1100, 578]
+        "type": "ClickMatch",
+        "item_index": 0,
+        "offset": [0, 0]
       },
       "post_delay": 1200,
-      "desc": "仅当指南左页【极难】图标出现黑色粗勾(✓ 完成)时，才点击【前往游戏卡珍藏集】，绝不在困难刚打完淡出时误点！"
+      "desc": "仅当左页【极难】打上黑勾(✓)时触发，并自动在宽区域内锁定【前往游戏卡珍藏集】按钮中心（兼容单按钮沉底与双按钮两种布局）"
+    },
+    {
+      "id": "HardGuideContinue",
+      "name": "指南-困难完点继续进行",
+      "color": "#a78bfa",
+      "priority": 96,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["继续进行", "繼續進行"],
+        "exclude": ["前往游戏卡"],
+        "roi": [965, 610, 275, 100],
+        "threshold": 0.65
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 1200,
+      "desc": "困难刚打完（左页极难未打勾）时，精准点击右下角【继续进行】文字中心接着打极难"
     },
     {
       "id": "HardAcceptNextDiff",
