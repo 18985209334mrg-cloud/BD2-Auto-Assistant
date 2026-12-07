@@ -58,6 +58,7 @@ class CollectionOrderTester:
         self._tpl_badge = self._load_gray("hard_collection_badge.png")
         self._tpl_pack1 = self._load_gray("story_pack_01.png")
         self._tpl_plus = self._load_gray("story_pack_plus_anchor.png")
+        self._tpl_top = self._load_gray("collection_top_header.png")
 
     def _load_gray(self, fname: str) -> Optional[np.ndarray]:
         p = os.path.join(self.tpl_dir, fname)
@@ -105,8 +106,14 @@ class CollectionOrderTester:
         return ("珍藏集" in txt) or ("游戏卡" in txt) or ("遊戲卡" in txt)
 
     def detect_collection_at_top(self, f720: np.ndarray) -> bool:
-        """视觉确认珍藏集已滚到最顶部（顶部完整出现【店长游戏卡】）。"""
-        boxes = self.ocr.detect_texts(f720, roi=[70, 75, 280, 55])
+        """视觉确认珍藏集已滚到最顶部（优先实体模板匹配【店长游戏卡 3/3】，再 OCR 双重兜底）。"""
+        if self._tpl_top is not None:
+            roi = cv2.cvtColor(f720[68:128, 70:265], cv2.COLOR_BGR2GRAY)
+            if roi.shape[0] >= self._tpl_top.shape[0] and roi.shape[1] >= self._tpl_top.shape[1]:
+                _, sc, _, _ = cv2.minMaxLoc(cv2.matchTemplate(roi, self._tpl_top, cv2.TM_CCOEFF_NORMED))
+                if sc >= 0.72:
+                    return True
+        boxes = self.ocr.detect_texts(f720, roi=[70, 70, 320, 62])
         txt = "".join(b.text for b in boxes)
         return ("店长" in txt) or ("店長" in txt) or ("3/3" in txt)
 
@@ -596,9 +603,9 @@ def step_select_next_hard_card(
     # 1. 实时确认是否处于最顶部（防被误往下滚导致 Y 错位）
     if not helper.detect_collection_at_top(frame_720):
         log("[珍藏集选章] 检测到不在最顶部（未见【店长游戏卡】），先向上滚回最顶部...")
-        scroll_720(640, 380, 6)
+        scroll_720(640, 420, 12)
         time.sleep(0.25)
-        drag_720(640, 200, 640, 580, 0.42)
+        drag_720(640, 230, 640, 650, 0.45)
         return "scroll_top"
 
     # 2. 动态定位当前屏所有完整可见剧情卡带（严格按 X 从左往右）

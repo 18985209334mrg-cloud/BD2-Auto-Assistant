@@ -92,16 +92,17 @@
       "priority": 96,
       "recognition": {
         "type": "OCRMatch",
-        "expected": ["前往游戏卡珍藏集", "前往遊戲卡珍藏集"],
-        "roi": [960, 540, 270, 80],
-        "threshold": 0.68
+        "expected": ["完成"],
+        "exclude": ["可进行", "可進行"],
+        "roi": [455, 345, 130, 68],
+        "threshold": 0.65
       },
       "action": {
-        "type": "ClickMatch",
-        "offset": [0, 0]
+        "type": "ClickPoint",
+        "point": [1100, 578]
       },
       "post_delay": 1200,
-      "desc": "指南界面【极难】已完成（无【可进行】）时，点击【前往游戏卡珍藏集】自动切换下一章"
+      "desc": "仅当指南左页【极难】行明确显示【完成】时，才点击【前往游戏卡珍藏集】，绝不在困难刚打完淡出时误点！"
     },
     {
       "id": "HardAcceptNextDiff",
