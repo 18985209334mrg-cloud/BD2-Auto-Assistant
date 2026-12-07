@@ -115,6 +115,25 @@
       "desc": "困难刚打完（左页极难未打勾）时，精准点击右下角【继续进行】文字中心接着打极难"
     },
     {
+      "id": "HardGuideSingleBtnFallback",
+      "name": "指南-无继续按钮点前往珍藏集",
+      "color": "#f472b6",
+      "priority": 95,
+      "recognition": {
+        "type": "TemplateMatch",
+        "mode": "gray",
+        "template": "guide_go_collection_btn.png",
+        "roi": [965, 620, 275, 90],
+        "threshold": 0.78
+      },
+      "action": {
+        "type": "ClickMatch",
+        "offset": [0, 0]
+      },
+      "post_delay": 1200,
+      "desc": "当章节无 NPC 探索导致打完困难后右下角仅有唯一的沉底【前往游戏卡珍藏集】按钮（无继续进行）时，直接点击该按钮避免卡住"
+    },
+    {
       "id": "HardAcceptNextDiff",
       "name": "弹窗领取极难/困难探索",
       "color": "#34d399",
