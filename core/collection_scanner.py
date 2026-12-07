@@ -188,13 +188,16 @@ class CollectionOrderTester:
             if self.detect_collection_screen(f):
                 idle_ticks = 0
 
-                # 子状态 1A：尚未滚到最顶部（未看到「店长游戏卡」）
+                # 子状态 1A：每帧实时检索是否处于最顶部（防中途被人误往下滚动导致 Y 坐标错位）
                 if not self.detect_collection_at_top(f):
+                    # 一旦偏离顶部，立刻复位局部行缓存，待重新滚回顶部后再继续
+                    prev_left_row = None
+                    last_scan_row = None
                     if now - last_action_ts < 0.7:
                         if not self._sleep(0.15):
                             return
                         continue
-                    self.log("[视觉确认:珍藏集未到顶] 未见【店长游戏卡】，向上滚动到最顶部...")
+                    self.log("[实时顶部守护] 检测到珍藏集不在最顶部（未见【店长游戏卡】），立即向上滚回最顶部...")
                     self.scroll_720(640, 380, 6)
                     if not self._sleep(0.3):
                         return
@@ -245,12 +248,26 @@ class CollectionOrderTester:
                 self.log(f"[视觉确认:扫描第 {scan_page} 屏] 严格从左往右检查 6 个卡带槽位...")
 
                 page_base = (scan_page - 1) * 4
+                re_align_top = False
                 for slot_idx, sx in enumerate(_STORY_ROW_SLOTS_X, 1):
                     if self.is_stopped():
                         return
+                    # 逐槽扫描前实时复检顶部状态，防中途被误往下滚动
+                    live_f = self.grab_frame_720()
+                    if live_f is not None and not self.detect_collection_at_top(live_f):
+                        self.log("[实时顶部守护] 扫描中途检测到画面被向下滚动，中止本轮扫描并立即滚回最顶部！")
+                        re_align_top = True
+                        break
+
                     has_badge, sc = self._check_slot_has_hard_badge(f, sx)
                     chap_num = self._read_slot_chapter_num(f, sx) or (page_base + slot_idx)
                     if has_badge:
+                        # 点击进入前的最后一瞬再次复检顶部位置，确保 100% 不错位
+                        check_f = self.grab_frame_720()
+                        if check_f is not None and not self.detect_collection_at_top(check_f):
+                            self.log("[实时顶部守护] 点击前复检发现画面已偏离顶部，取消点击并立即滚回最顶部！")
+                            re_align_top = True
+                            break
                         self.log(
                             f"[卡带顺序测试] >>> 命中首个未完成卡带：第 {chap_num} 章 (槽位#{slot_idx}, x={sx}, 标签分={sc*100:.1f}%) -> 点击进入！"
                         )
@@ -266,6 +283,11 @@ class CollectionOrderTester:
                     self.log(
                         f"[卡带顺序测试]   ✓ 第 {chap_num} 章 (槽位#{slot_idx}, x={sx}) 已完成困难（标签分={sc*100:.1f}%），已记录。"
                     )
+
+                if re_align_top:
+                    last_scan_row = None
+                    scan_page = max(0, scan_page - 1)
+                    continue
 
                 self._save_progress(completed_chapters, None, f"第 {scan_page} 屏全部完成，左滑翻页")
                 if scan_page >= 5:
