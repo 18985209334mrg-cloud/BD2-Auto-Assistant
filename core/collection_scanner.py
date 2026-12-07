@@ -582,13 +582,13 @@ def step_select_next_hard_card(
     scroll_720: Callable[[int, int, int], None],
     log: Callable[[str], None],
 ) -> str:
-    """在【游戏卡珍藏集】界面执行单步智能选章（专供困难主线 Pipeline 调用）。
+    """在【游戏卡珍藏集】界面执行自适应单步智能选章（彻底免疫后台滚屏失效与误滚动偏移）。
 
-    流程：
-    1. 实时确认是否在最顶部（顶部可见【店长游戏卡】）-> 若不在顶部，立即向上滚回最顶部；
-    2. 已在最顶部 -> 利用右上角【+】锚点动态定位当前屏全部完整卡带，严格从左往右扫描；
-    3. 命中从左往右第一张未完成困难卡带 -> 精准点击中心进入挑战；
-    4. 若当前屏可见卡带全部已完成困难 -> 执行防误触缓出左滑翻出右侧后续卡带。
+    核心原理：
+    1. 实时扫描【剧情游戏卡】标题的真实 Y 坐标 title_y（无论当前在最顶部还是被滚偏了任意距离）；
+    2. 仅当【剧情游戏卡】整行已完全滚出屏幕不可见时，才向上滚回找回它；
+    3. 一旦定位到 title_y，立即在其正下方用【+】号锚点动态找出当前屏全部完整卡带的真实 (cx, cy)，
+       严格按从左往右（X 从小到大）扫描，命中首个带【[II] 可进行困难难度】标签的卡带直接精准点击进入！
     """
     helper = CollectionOrderTester(
         project_root=project_root,
@@ -600,34 +600,68 @@ def step_select_next_hard_card(
         log=log,
     )
 
-    # 1. 实时确认是否处于最顶部（防被误往下滚导致 Y 错位）
-    if not helper.detect_collection_at_top(frame_720):
-        log("[珍藏集选章] 检测到不在最顶部（未见【店长游戏卡】），先向上滚回最顶部...")
+    # 1. 实时动态查找【剧情游戏卡】标题的真实 Y 坐标（兼容顶部、默认未到顶、或任意误滚动位置）
+    boxes = helper.ocr.detect_texts(frame_720, roi=[60, 75, 340, 490])
+    title_y: Optional[int] = None
+    for b in boxes:
+        if ("剧情游戏卡" in b.text) or ("劇情遊戲卡" in b.text) or ("20/20" in b.text):
+            title_y = b.center[1]
+            break
+
+    # 只有当【剧情游戏卡】整行已经完全滚出可视区时，才向上滚回
+    if title_y is None or title_y < 85 or title_y > 540:
+        log("[珍藏集选章] 未在可视区找到【剧情游戏卡】行，向上滚回顶部寻找...")
         scroll_720(640, 420, 12)
         time.sleep(0.25)
         drag_720(640, 230, 640, 650, 0.45)
         return "scroll_top"
 
-    # 2. 动态定位当前屏所有完整可见剧情卡带（严格按 X 从左往右）
-    visible_xs = helper._detect_visible_story_cards(frame_720)
-    raw_nums = [helper._read_slot_chapter_num(frame_720, sx) for sx in visible_xs]
-    votes: Dict[int, int] = {}
-    for idx_s, n_val in enumerate(raw_nums):
-        if n_val is not None:
-            b = n_val - idx_s
-            if 1 <= b <= 20:
-                votes[b] = votes.get(b, 0) + 1
-    base_ch = max(votes.items(), key=lambda kv: (kv[1], -kv[0]))[0] if votes else 0
+    # 2. 在 title_y 正下方动态定位所有完整卡带的 (cx, cy)（严格从左往右）
+    cards: List[Tuple[int, int]] = []
+    if helper._tpl_plus is not None:
+        y1 = max(0, title_y + 15)
+        y2 = min(720, title_y + 90)
+        roi_p = cv2.cvtColor(frame_720[y1:y2, 0:1280], cv2.COLOR_BGR2GRAY)
+        if roi_p.shape[0] >= helper._tpl_plus.shape[0] and roi_p.shape[1] >= helper._tpl_plus.shape[1]:
+            res = cv2.matchTemplate(roi_p, helper._tpl_plus, cv2.TM_CCOEFF_NORMED)
+            ys, xs = np.where(res >= 0.72)
+            pts = sorted([(int(x), int(y), float(res[y, x])) for y, x in zip(ys, xs)], key=lambda item: -item[2])
+            kept: List[Tuple[int, int, float]] = []
+            for x, y, sc in pts:
+                if all(abs(x - kx) > 130 for kx, _, _ in kept):
+                    kept.append((x, y, sc))
+            kept.sort(key=lambda item: item[0])
+            tw = helper._tpl_plus.shape[1]
+            for px, py, _ in kept:
+                cx = px + tw // 2 - 57
+                cy = y1 + py + 32
+                if 90 <= cx <= 1185:
+                    cards.append((cx, cy))
 
-    for slot_idx, sx in enumerate(visible_xs, 1):
-        has_badge, sc = helper._check_slot_has_hard_badge(frame_720, sx)
-        chap_num = (base_ch + slot_idx - 1) if base_ch > 0 else (raw_nums[slot_idx - 1] or slot_idx)
-        if has_badge:
-            log(f"[珍藏集选章] 已确认在顶部 -> 从左往右锁定首个未完成：第 {chap_num} 章 (x={sx}, 标签分={sc*100:.0f}%) -> 点击进入！")
-            click_720(sx, _STORY_ROW_CENTER_Y)
-            return f"enter_{chap_num}"
+    if not cards:
+        cards = [(sx, title_y + 65) for sx in _STORY_ROW_SLOTS_X]
 
-    # 3. 当前屏所有可见卡带均已完成 -> 防误触平滑向左拖拽翻出后续卡带
-    log("[珍藏集选章] 当前屏可见剧情卡带均已完成困难，平滑向左拖拽翻出右侧新卡带...")
-    drag_720(1080, _STORY_ROW_CENTER_Y, 260, _STORY_ROW_CENTER_Y, 0.52)
+    # 3. 严格从左往右检查每张卡带正下方的【可进行困难难度】红白标签
+    for idx_c, (cx, cy) in enumerate(cards, 1):
+        if helper._tpl_badge is None:
+            continue
+        by1 = max(0, min(719, cy + 56))
+        by2 = min(720, cy + 114)
+        bx1 = max(0, cx - 95)
+        bx2 = min(1280, cx + 95)
+        if (by2 - by1) < helper._tpl_badge.shape[0] or (bx2 - bx1) < helper._tpl_badge.shape[1]:
+            continue
+        b_roi = cv2.cvtColor(frame_720[by1:by2, bx1:bx2], cv2.COLOR_BGR2GRAY)
+        _, sc, _, _ = cv2.minMaxLoc(cv2.matchTemplate(b_roi, helper._tpl_badge, cv2.TM_CCOEFF_NORMED))
+        if sc >= 0.72:
+            log(
+                f"[珍藏集选章] 锁定【剧情游戏卡】(y={title_y}) 从左往右第 {idx_c} 张未完成卡带 (cx={cx}, cy={cy}, 标签分={sc*100:.0f}%) -> 点击进入！"
+            )
+            click_720(cx, cy)
+            return f"enter_slot_{idx_c}"
+
+    # 4. 本屏全部已完成 -> 在当前真实行高 row_y 上防误触平滑向左拖拽翻出右侧新卡带
+    row_y = cards[0][1] if cards else (title_y + 65)
+    log(f"[珍藏集选章] 本屏 {len(cards)} 张剧情卡带均已完成困难，在 y={row_y} 平滑向左拖拽翻出后续卡带...")
+    drag_720(1080, row_y, 260, row_y, 0.52)
     return "swipe_left"
