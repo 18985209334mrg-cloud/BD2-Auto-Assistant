@@ -1411,8 +1411,9 @@ class MainQuestBotApp:
                             self._idle_since = t0
                         elif (
                             self.var_diag_mode.get()
-                            and (t0 - self._idle_since >= 4.0)
-                            and (t0 - self._last_stuck_snap >= 8.0)
+                            and (t0 - self._idle_since >= 8.0)
+                            and (t0 - self._last_stuck_snap >= 12.0)
+                            and float(frame_bgr.mean()) >= 22.0
                         ):
                             self._last_stuck_snap = t0
                             self._save_diag_snapshot("stuck", frame_bgr, eval_res)
@@ -1592,7 +1593,11 @@ class MainQuestBotApp:
                 if node.match_source == "ocr"
                 else (" [多尺度自学习]" if node.match_source == "multiscale" else "")
             )
-            extra = "（先主线，1秒后视情况补F）" if effective_delay_ms == 1000 else ""
+            extra = (
+                "（先主线，1秒后视情况补F）"
+                if (node.node_id == "FieldQuestTrack" and self._quest_before_f_time == now)
+                else ""
+            )
             self._log(f"[{node.name}]{src_tag} {node.score*100:.0f}% -> {mode_tag} ({tx}, {ty}){extra}")
             self._next_action_allowed = now + effective_delay_ms / 1000.0
         elif node.action_type == "Drag" and node.action_target_720 is not None and node.drag_to_720 is not None:
