@@ -54,6 +54,7 @@ class CollectionOrderTester:
 
         self._tpl_h = self._load_gray("hud_home_h_btn.png")
         self._tpl_badge = self._load_gray("hard_collection_badge.png")
+        self._tpl_pack1 = self._load_gray("story_pack_01.png")
 
     def _load_gray(self, fname: str) -> Optional[np.ndarray]:
         p = os.path.join(self.tpl_dir, fname)
@@ -106,6 +107,25 @@ class CollectionOrderTester:
         txt = "".join(b.text for b in boxes)
         return ("店长" in txt) or ("店長" in txt) or ("3/3" in txt)
 
+    def detect_pack01_at_left(self, f720: np.ndarray) -> Tuple[bool, float]:
+        """视觉实体确认第 1 章卡带《血骑士》已稳稳位于最左侧槽位。"""
+        if self._tpl_pack1 is None:
+            return False, 0.0
+        roi = cv2.cvtColor(f720[300:430, 85:275], cv2.COLOR_BGR2GRAY)
+        if roi.shape[0] < self._tpl_pack1.shape[0] or roi.shape[1] < self._tpl_pack1.shape[1]:
+            return False, 0.0
+        _, sc, _, _ = cv2.minMaxLoc(cv2.matchTemplate(roi, self._tpl_pack1, cv2.TM_CCOEFF_NORMED))
+        score = float(max(0.0, min(1.0, sc)))
+        return score >= 0.72, score
+
+    @staticmethod
+    def _row_similarity(a: np.ndarray, b: np.ndarray) -> float:
+        """用归一化相关性判断两帧剧情卡带行是否基本静止（抗局部高亮播放三角闪烁）。"""
+        if a.shape != b.shape:
+            return 0.0
+        _, sc, _, _ = cv2.minMaxLoc(cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED))
+        return float(max(0.0, min(1.0, sc)))
+
     def _read_slot_chapter_num(self, f720: np.ndarray, sx: int) -> Optional[int]:
         x1 = max(0, sx - 85)
         x2 = min(1280, sx - 32)
@@ -148,6 +168,7 @@ class CollectionOrderTester:
 
         at_left_confirmed = False
         prev_left_row: Optional[np.ndarray] = None
+        left_drag_tries = 0
         last_scan_row: Optional[np.ndarray] = None
         completed_chapters: List[int] = []
         scan_page = 0
@@ -186,18 +207,28 @@ class CollectionOrderTester:
                 # 子状态 1B：已到顶，但尚未确认剧情卡带栏已滚回最左侧
                 if not at_left_confirmed:
                     cur_row = cv2.cvtColor(f[310:425, 100:1180], cv2.COLOR_BGR2GRAY)
-                    first_num = self._read_slot_chapter_num(f, _STORY_ROW_SLOTS_X[0])
-                    if first_num == 1:
+                    is_p1, p1_sc = self.detect_pack01_at_left(f)
+                    row_sim = self._row_similarity(cur_row, prev_left_row) if prev_left_row is not None else 0.0
+
+                    if is_p1:
                         at_left_confirmed = True
-                        self.log("[视觉确认:已在最左侧] 最左槽位识别到第 1 章卡带，开始从左往右扫描！")
-                    elif prev_left_row is not None and float(
-                        np.mean(np.abs(cur_row.astype(np.int16) - prev_left_row.astype(np.int16)))
-                    ) < 2.2:
+                        self.log(f"[视觉确认:已在最左侧] 实体匹配到第 1 章卡带 ({p1_sc*100:.1f}%)，开始从左往右扫描！")
+                    elif prev_left_row is not None and row_sim >= 0.96:
                         at_left_confirmed = True
-                        self.log("[视觉确认:已在最左侧] 剧情卡带栏画面已触左边界静止，开始从左往右扫描！")
+                        self.log(
+                            f"[视觉确认:已触左边界] 剧情卡带栏已静止 (相似度={row_sim*100:.1f}%, 第1章={p1_sc*100:.1f}%)，开始从左往右扫描！"
+                        )
+                    elif left_drag_tries >= 6:
+                        at_left_confirmed = True
+                        self.log(
+                            f"[卡带顺序测试] 右拖达 6 次上限 (第1章={p1_sc*100:.1f}%, 相似度={row_sim*100:.1f}%)，开始扫描当前可见卡带。"
+                        )
                     else:
                         prev_left_row = cur_row
-                        self.log("[视觉确认:珍藏集已到顶] 将【剧情游戏卡】栏向右拖拽滚回最左侧...")
+                        left_drag_tries += 1
+                        self.log(
+                            f"[视觉确认:珍藏集已到顶] 第 {left_drag_tries} 次向右拖拽滚回最左 (第1章={p1_sc*100:.1f}%)..."
+                        )
                         self.drag_720(220, _STORY_ROW_CENTER_Y, 1080, _STORY_ROW_CENTER_Y, 0.48)
                         if not self._sleep(0.75):
                             return
@@ -205,9 +236,7 @@ class CollectionOrderTester:
 
                 # 子状态 1C：已到顶 + 已在最左 -> 严格从左往右逐槽扫描
                 cur_row = cv2.cvtColor(f[310:425, 100:1180], cv2.COLOR_BGR2GRAY)
-                if last_scan_row is not None and float(
-                    np.mean(np.abs(cur_row.astype(np.int16) - last_scan_row.astype(np.int16)))
-                ) < 2.2:
+                if last_scan_row is not None and self._row_similarity(cur_row, last_scan_row) >= 0.96:
                     self.log("[卡带顺序测试] 已扫描到剧情游戏卡最右端，所有可见卡带均已完成困难！")
                     self._save_progress(completed_chapters, None, "全部可见剧情卡带困难已完成")
                     return
