@@ -111,11 +111,11 @@ class CollectionOrderTester:
         return ("店长" in txt) or ("店長" in txt) or ("3/3" in txt)
 
     def detect_pack01_at_left(self, f720: np.ndarray) -> Tuple[bool, float, int]:
-        """视觉实体确认第 1 章卡带《血骑士》已位于最左侧，并返回 (是否命中, 分数, 实际行中心Y)。"""
+        """视觉实体确认第 1 章卡带《血骑士》已出现在左半屏（兼容 Unity ScrollRect 弹性过拉偏移）。"""
         if self._tpl_pack1 is None:
             return False, 0.0, _STORY_ROW_CENTER_Y
         y_off, x_off = 220, 40
-        roi = cv2.cvtColor(f720[y_off:480, x_off:360], cv2.COLOR_BGR2GRAY)
+        roi = cv2.cvtColor(f720[y_off:480, x_off:720], cv2.COLOR_BGR2GRAY)
         if roi.shape[0] < self._tpl_pack1.shape[0] or roi.shape[1] < self._tpl_pack1.shape[1]:
             return False, 0.0, _STORY_ROW_CENTER_Y
         _, sc, _, (_mx, my) = cv2.minMaxLoc(cv2.matchTemplate(roi, self._tpl_pack1, cv2.TM_CCOEFF_NORMED))
@@ -300,8 +300,11 @@ class CollectionOrderTester:
                     if is_p1:
                         at_left_confirmed = True
                         self.log(
-                            f"[视觉确认:已在最左侧] 实体匹配到第 1 章卡带 ({p1_sc*100:.1f}%, y={p1_cy})，开始从左往右扫描！"
+                            f"[视觉确认:已在最左侧] 实体匹配到第 1 章卡带 ({p1_sc*100:.1f}%, y={p1_cy})，等待弹性回弹稳定后开始扫描！"
                         )
+                        if not self._sleep(0.55):
+                            return
+                        continue
                     elif prev_left_row is not None and row_sim >= 0.94:
                         at_left_confirmed = True
                         self.log(
@@ -361,9 +364,25 @@ class CollectionOrderTester:
                     visible_xs = self._detect_visible_story_cards(f)
                     self.log(f"[视觉确认:完整扫描第 {scan_page} 屏] 动态定位到 {len(visible_xs)} 张完整卡带，严格从左往右检查...")
 
-                    page_base = (scan_page - 1) * 4
+                    # 先对本屏全部可见卡带读取 OCR 编号，利用“严格公差为 1 连续整数”多数投票精确推导整屏章节号，彻底消灭乱跳与 >20 编号！
+                    raw_nums: List[Optional[int]] = [self._read_slot_chapter_num(f, sx) for sx in visible_xs]
+                    base_votes: Dict[int, int] = {}
+                    for i_s, n_val in enumerate(raw_nums):
+                        if n_val is not None:
+                            b_cand = n_val - i_s
+                            if 1 <= b_cand <= 20:
+                                base_votes[b_cand] = base_votes.get(b_cand, 0) + 1
+                    if base_votes:
+                        best_base = max(base_votes.items(), key=lambda kv: (kv[1], -kv[0]))[0]
+                    elif scan_page == 1:
+                        best_base = 1
+                    else:
+                        max_seen = max(completed_chapters + unfinished_chapters, default=0)
+                        best_base = max(1, min(15, max_seen - 1))
+
                     re_align_top = False
                     slot_results: List[Dict[str, object]] = []
+                    seen_chapter_20 = False
                     for slot_idx, sx in enumerate(visible_xs, 1):
                         if self.is_stopped():
                             return
@@ -374,7 +393,11 @@ class CollectionOrderTester:
                             break
 
                         has_badge, sc = self._check_slot_has_hard_badge(f, sx)
-                        chap_num = self._read_slot_chapter_num(f, sx) or (page_base + slot_idx)
+                        chap_num = best_base + (slot_idx - 1)
+                        if chap_num > 20:
+                            continue
+                        if chap_num == 20:
+                            seen_chapter_20 = True
                         is_done = not has_badge
                         slot_results.append(
                             {
@@ -392,7 +415,9 @@ class CollectionOrderTester:
                         else:
                             if chap_num not in unfinished_chapters:
                                 unfinished_chapters.append(chap_num)
-                            if first_unfinished_chapter is None:
+                            if chap_num in completed_chapters:
+                                completed_chapters.remove(chap_num)
+                            if first_unfinished_chapter is None or chap_num < first_unfinished_chapter:
                                 first_unfinished_chapter = chap_num
                             self.log(f"[卡带顺序测试]   ○ 第 {chap_num} 章 (x={sx}) 未完成困难 (标签分={sc*100:.1f}%)")
 
@@ -414,8 +439,22 @@ class CollectionOrderTester:
                     if snap_path:
                         self.log(f"[追踪截图已存] {os.path.basename(snap_path)}")
 
-                    if scan_page >= 6:
+                    if seen_chapter_20 or scan_page >= 6:
                         full_scan_done = True
+                        self.log(
+                            f"[卡带顺序测试] 全 20 章扫描完成！已完成={sorted(set(completed_chapters))} | 未完成={sorted(set(unfinished_chapters))} | 首个未完成=第 {first_unfinished_chapter} 章"
+                        )
+                        self._save_progress(
+                            completed_chapters,
+                            unfinished_chapters,
+                            first_unfinished_chapter,
+                            "已完成全 20 章剧情卡带扫描与截图留档",
+                            page_records,
+                        )
+                        if first_unfinished_chapter is None:
+                            self.log("[卡带顺序测试] 全部 20 章剧情游戏卡带均已完成困难挑战！")
+                            return
+                        self.log(f"[卡带顺序测试] 正在滚回最左侧，准备进入首个未完成卡带（第 {first_unfinished_chapter} 章）...")
                         at_left_confirmed = False
                         prev_left_row = None
                         left_drag_tries = 0
