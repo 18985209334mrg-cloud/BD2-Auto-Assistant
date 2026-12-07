@@ -43,6 +43,8 @@ class CollectionOrderTester:
     ) -> None:
         self.project_root = project_root
         self.record_path = os.path.join(project_root, "collection_progress.json")
+        self.snap_dir = os.path.join(project_root, "debug_logs", "collection_scan")
+        os.makedirs(self.snap_dir, exist_ok=True)
         self.tpl_dir = os.path.join(project_root, "assets", "templates")
         self.grab_frame_720 = grab_frame_720
         self.click_720 = click_720
@@ -150,12 +152,58 @@ class CollectionOrderTester:
         score = float(max(0.0, min(1.0, sc)))
         return score >= 0.72, score
 
-    def _save_progress(self, completed: List[int], target_chapter: Optional[int], note: str) -> None:
+    def _save_scan_snapshot(
+        self,
+        f720: np.ndarray,
+        page: int,
+        slot_results: List[Dict[str, object]],
+        tag: str = "page",
+    ) -> str:
+        """在每次记录前保存带槽位与判定分数标注的追踪截图，方便后续回溯排查。"""
+        canvas = f720.copy()
+        for item in slot_results:
+            sx = int(item["slot_x"])  # type: ignore
+            done = bool(item["completed"])
+            sc = float(item["badge_score"])  # type: ignore
+            ch = int(item["chapter"])  # type: ignore
+            color = (74, 222, 128) if done else (60, 146, 251)  # BGR: 绿=完成, 橙=未完成
+            cv2.rectangle(canvas, (sx - 85, 308), (sx + 85, 456), color, 2)
+            label = f"#{ch} {'OK' if done else 'TODO'} {sc*100:.0f}%"
+            cv2.rectangle(canvas, (sx - 85, 288), (sx + 85, 308), color, -1)
+            cv2.putText(
+                canvas,
+                label,
+                (sx - 81, 303),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.48,
+                (15, 23, 42),
+                1,
+                cv2.LINE_AA,
+            )
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        fname = f"scan_{ts}_{tag}_p{page}.jpg"
+        out_path = os.path.join(self.snap_dir, fname)
+        try:
+            cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 88])[1].tofile(out_path)
+        except Exception:
+            return ""
+        return out_path
+
+    def _save_progress(
+        self,
+        completed: List[int],
+        unfinished: List[int],
+        target_chapter: Optional[int],
+        note: str,
+        records: Optional[List[Dict[str, object]]] = None,
+    ) -> None:
         data: Dict[str, object] = {
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "completed_chapters": sorted(set(completed)),
+            "unfinished_chapters": sorted(set(unfinished)),
             "next_unfinished_chapter": target_chapter,
             "note": note,
+            "page_records": records or [],
         }
         try:
             with open(self.record_path, "w", encoding="utf-8") as f:
@@ -171,6 +219,10 @@ class CollectionOrderTester:
         left_drag_tries = 0
         last_scan_row: Optional[np.ndarray] = None
         completed_chapters: List[int] = []
+        unfinished_chapters: List[int] = []
+        page_records: List[Dict[str, object]] = []
+        first_unfinished_chapter: Optional[int] = None
+        full_scan_done = False
         scan_page = 0
         idle_ticks = 0
         last_action_ts = 0.0
@@ -237,63 +289,130 @@ class CollectionOrderTester:
                             return
                         continue
 
-                # 子状态 1C：已到顶 + 已在最左 -> 严格从左往右逐槽扫描
+                # 子状态 1C：已到顶 + 已在最左 -> 从左往右完整扫描全部剧情卡带并截图留档，扫完后进入首个未完成卡带
                 cur_row = cv2.cvtColor(f[310:425, 100:1180], cv2.COLOR_BGR2GRAY)
-                if last_scan_row is not None and self._row_similarity(cur_row, last_scan_row) >= 0.96:
-                    self.log("[卡带顺序测试] 已扫描到剧情游戏卡最右端，所有可见卡带均已完成困难！")
-                    self._save_progress(completed_chapters, None, "全部可见剧情卡带困难已完成")
-                    return
-                last_scan_row = cur_row
-                scan_page += 1
-                self.log(f"[视觉确认:扫描第 {scan_page} 屏] 严格从左往右检查 6 个卡带槽位...")
+                if not full_scan_done:
+                    if last_scan_row is not None and self._row_similarity(cur_row, last_scan_row) >= 0.96:
+                        full_scan_done = True
+                        self.log(
+                            f"[卡带顺序测试] 完整扫描结束！已完成={sorted(set(completed_chapters))} | 未完成={sorted(set(unfinished_chapters))} | 首个未完成=第 {first_unfinished_chapter} 章"
+                        )
+                        self._save_progress(
+                            completed_chapters,
+                            unfinished_chapters,
+                            first_unfinished_chapter,
+                            "已完成全剧情卡带扫描与截图留档",
+                            page_records,
+                        )
+                        if first_unfinished_chapter is None:
+                            self.log("[卡带顺序测试] 所有剧情游戏卡带均已完成困难挑战！")
+                            return
+                        # 完整盘点完成后，重新滚回最左端，按从左往右精准进入首个未完成卡带
+                        self.log(f"[卡带顺序测试] 正在滚回最左侧，准备进入首个未完成卡带（第 {first_unfinished_chapter} 章）...")
+                        at_left_confirmed = False
+                        prev_left_row = None
+                        left_drag_tries = 0
+                        last_scan_row = None
+                        continue
 
-                page_base = (scan_page - 1) * 4
+                    last_scan_row = cur_row
+                    scan_page += 1
+                    self.log(f"[视觉确认:完整扫描第 {scan_page} 屏] 严格从左往右检查 6 个卡带槽位...")
+
+                    page_base = (scan_page - 1) * 4
+                    re_align_top = False
+                    slot_results: List[Dict[str, object]] = []
+                    for slot_idx, sx in enumerate(_STORY_ROW_SLOTS_X, 1):
+                        if self.is_stopped():
+                            return
+                        live_f = self.grab_frame_720()
+                        if live_f is not None and not self.detect_collection_at_top(live_f):
+                            self.log("[实时顶部守护] 扫描中途检测到画面被向下滚动，中止本轮扫描并立即滚回最顶部！")
+                            re_align_top = True
+                            break
+
+                        has_badge, sc = self._check_slot_has_hard_badge(f, sx)
+                        chap_num = self._read_slot_chapter_num(f, sx) or (page_base + slot_idx)
+                        is_done = not has_badge
+                        slot_results.append(
+                            {
+                                "slot_idx": slot_idx,
+                                "slot_x": sx,
+                                "chapter": chap_num,
+                                "completed": is_done,
+                                "badge_score": round(sc, 4),
+                            }
+                        )
+                        if is_done:
+                            if chap_num not in completed_chapters and chap_num not in unfinished_chapters:
+                                completed_chapters.append(chap_num)
+                            self.log(f"[卡带顺序测试]   ✓ 第 {chap_num} 章 (x={sx}) 已完成困难 (标签分={sc*100:.1f}%)")
+                        else:
+                            if chap_num not in unfinished_chapters:
+                                unfinished_chapters.append(chap_num)
+                            if first_unfinished_chapter is None:
+                                first_unfinished_chapter = chap_num
+                            self.log(f"[卡带顺序测试]   ○ 第 {chap_num} 章 (x={sx}) 未完成困难 (标签分={sc*100:.1f}%)")
+
+                    if re_align_top:
+                        last_scan_row = None
+                        scan_page = max(0, scan_page - 1)
+                        continue
+
+                    # 每次落盘记录前先保存带标注的追踪截图！
+                    snap_path = self._save_scan_snapshot(f, scan_page, slot_results, tag="full")
+                    page_records.append({"page": scan_page, "screenshot": snap_path, "slots": slot_results})
+                    self._save_progress(
+                        completed_chapters,
+                        unfinished_chapters,
+                        first_unfinished_chapter,
+                        f"已扫描并截图留档第 {scan_page} 屏",
+                        page_records,
+                    )
+                    if snap_path:
+                        self.log(f"[追踪截图已存] {os.path.basename(snap_path)}")
+
+                    if scan_page >= 6:
+                        full_scan_done = True
+                        at_left_confirmed = False
+                        prev_left_row = None
+                        left_drag_tries = 0
+                        last_scan_row = None
+                        continue
+
+                    self.log(f"[卡带顺序测试] 第 {scan_page} 屏记录完成，平滑向左拖拽继续扫描后续卡带...")
+                    self.drag_720(1080, _STORY_ROW_CENTER_Y, 260, _STORY_ROW_CENTER_Y, 0.52)
+                    if not self._sleep(0.85):
+                        return
+                    continue
+
+                # ---------- 阶段 2（完整盘点已完成）：从左往右找到首个未完成卡带并点击进入 ----------
                 re_align_top = False
                 for slot_idx, sx in enumerate(_STORY_ROW_SLOTS_X, 1):
                     if self.is_stopped():
                         return
-                    # 逐槽扫描前实时复检顶部状态，防中途被误往下滚动
-                    live_f = self.grab_frame_720()
-                    if live_f is not None and not self.detect_collection_at_top(live_f):
-                        self.log("[实时顶部守护] 扫描中途检测到画面被向下滚动，中止本轮扫描并立即滚回最顶部！")
-                        re_align_top = True
-                        break
-
                     has_badge, sc = self._check_slot_has_hard_badge(f, sx)
-                    chap_num = self._read_slot_chapter_num(f, sx) or (page_base + slot_idx)
                     if has_badge:
-                        # 点击进入前的最后一瞬再次复检顶部位置，确保 100% 不错位
                         check_f = self.grab_frame_720()
                         if check_f is not None and not self.detect_collection_at_top(check_f):
                             self.log("[实时顶部守护] 点击前复检发现画面已偏离顶部，取消点击并立即滚回最顶部！")
                             re_align_top = True
                             break
-                        self.log(
-                            f"[卡带顺序测试] >>> 命中首个未完成卡带：第 {chap_num} 章 (槽位#{slot_idx}, x={sx}, 标签分={sc*100:.1f}%) -> 点击进入！"
+                        chap_num = self._read_slot_chapter_num(f, sx) or first_unfinished_chapter or slot_idx
+                        snap_enter = self._save_scan_snapshot(
+                            f,
+                            0,
+                            [{"slot_idx": slot_idx, "slot_x": sx, "chapter": chap_num, "completed": False, "badge_score": sc}],
+                            tag="enter",
                         )
-                        self._save_progress(completed_chapters, chap_num, f"锁定第 {chap_num} 章并进入挑战")
+                        self.log(
+                            f"[卡带顺序测试] >>> 精准进入首个未完成卡带：第 {chap_num} 章 (x={sx}, 标签分={sc*100:.1f}%) | 截图={os.path.basename(snap_enter)}"
+                        )
                         self.click_720(sx, _STORY_ROW_CENTER_Y)
                         self._sleep(0.8)
-                        self.log(
-                            f"[卡带顺序测试] 测试完成！已完成章节 {sorted(set(completed_chapters))} 已记录至 collection_progress.json"
-                        )
                         return
-                    if chap_num not in completed_chapters:
-                        completed_chapters.append(chap_num)
-                    self.log(
-                        f"[卡带顺序测试]   ✓ 第 {chap_num} 章 (槽位#{slot_idx}, x={sx}) 已完成困难（标签分={sc*100:.1f}%），已记录。"
-                    )
-
                 if re_align_top:
-                    last_scan_row = None
-                    scan_page = max(0, scan_page - 1)
                     continue
-
-                self._save_progress(completed_chapters, None, f"第 {scan_page} 屏全部完成，左滑翻页")
-                if scan_page >= 5:
-                    self.log("[卡带顺序测试] 已达到最大翻页扫描次数，测试结束。")
-                    return
-                self.log(f"[卡带顺序测试] 第 {scan_page} 屏全部已完成，防误触平滑向左拖拽翻出后续卡带...")
                 self.drag_720(1080, _STORY_ROW_CENTER_Y, 260, _STORY_ROW_CENTER_Y, 0.52)
                 if not self._sleep(0.85):
                     return
