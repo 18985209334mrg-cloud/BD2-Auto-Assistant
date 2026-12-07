@@ -57,6 +57,7 @@ class CollectionOrderTester:
         self._tpl_h = self._load_gray("hud_home_h_btn.png")
         self._tpl_badge = self._load_gray("hard_collection_badge.png")
         self._tpl_pack1 = self._load_gray("story_pack_01.png")
+        self._tpl_plus = self._load_gray("story_pack_plus_anchor.png")
 
     def _load_gray(self, fname: str) -> Optional[np.ndarray]:
         p = os.path.join(self.tpl_dir, fname)
@@ -130,6 +131,34 @@ class CollectionOrderTester:
             return 0.0
         _, sc, _, _ = cv2.minMaxLoc(cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED))
         return float(max(0.0, min(1.0, sc)))
+
+    def _detect_visible_story_cards(self, f720: np.ndarray) -> List[int]:
+        """利用每张卡带右上角统一的白色圆形【+】锚点，动态定位当前屏所有完整可见卡带的真实中心 X（严格从左往右）。
+
+        彻底解决翻页拖拽后卡带位置偏移几十像素、固定 X 坐标把红白标签劈成两半或扫到右侧空位的问题！
+        """
+        if self._tpl_plus is None:
+            return list(_STORY_ROW_SLOTS_X)
+        roi = cv2.cvtColor(f720[308:365, 0:1280], cv2.COLOR_BGR2GRAY)
+        if roi.shape[0] < self._tpl_plus.shape[0] or roi.shape[1] < self._tpl_plus.shape[1]:
+            return list(_STORY_ROW_SLOTS_X)
+        res = cv2.matchTemplate(roi, self._tpl_plus, cv2.TM_CCOEFF_NORMED)
+        ys, xs = np.where(res >= 0.72)
+        pts = sorted([(int(x), float(res[y, x])) for y, x in zip(ys, xs)], key=lambda item: -item[1])
+        kept: List[Tuple[int, float]] = []
+        for x, sc in pts:
+            if all(abs(x - kx) > 130 for kx, _ in kept):
+                kept.append((x, sc))
+        kept.sort(key=lambda item: item[0])
+
+        tw = self._tpl_plus.shape[1]
+        centers: List[int] = []
+        for px, _ in kept:
+            cx = px + tw // 2 - 57
+            # 仅保留画面内完整可见的卡带（过滤左右边缘只露出一半的半截卡带）
+            if 90 <= cx <= 1185:
+                centers.append(cx)
+        return centers or list(_STORY_ROW_SLOTS_X)
 
     def _read_slot_chapter_num(self, f720: np.ndarray, sx: int) -> Optional[int]:
         x1 = max(0, sx - 85)
@@ -329,12 +358,13 @@ class CollectionOrderTester:
 
                     last_scan_row = cur_row
                     scan_page += 1
-                    self.log(f"[视觉确认:完整扫描第 {scan_page} 屏] 严格从左往右检查 6 个卡带槽位...")
+                    visible_xs = self._detect_visible_story_cards(f)
+                    self.log(f"[视觉确认:完整扫描第 {scan_page} 屏] 动态定位到 {len(visible_xs)} 张完整卡带，严格从左往右检查...")
 
                     page_base = (scan_page - 1) * 4
                     re_align_top = False
                     slot_results: List[Dict[str, object]] = []
-                    for slot_idx, sx in enumerate(_STORY_ROW_SLOTS_X, 1):
+                    for slot_idx, sx in enumerate(visible_xs, 1):
                         if self.is_stopped():
                             return
                         live_f = self.grab_frame_720()
@@ -400,7 +430,8 @@ class CollectionOrderTester:
 
                 # ---------- 阶段 2（完整盘点已完成）：从左往右找到首个未完成卡带并点击进入 ----------
                 re_align_top = False
-                for slot_idx, sx in enumerate(_STORY_ROW_SLOTS_X, 1):
+                visible_xs = self._detect_visible_story_cards(f)
+                for slot_idx, sx in enumerate(visible_xs, 1):
                     if self.is_stopped():
                         return
                     has_badge, sc = self._check_slot_has_hard_badge(f, sx)
