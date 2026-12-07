@@ -91,18 +91,18 @@
       "color": "#f472b6",
       "priority": 96,
       "recognition": {
-        "type": "OCRMatch",
-        "expected": ["完成"],
-        "exclude": ["可进行", "可進行"],
-        "roi": [455, 345, 130, 68],
-        "threshold": 0.65
+        "type": "TemplateMatch",
+        "mode": "gray",
+        "template": "guide_veryhard_checked.png",
+        "roi": [445, 330, 110, 65],
+        "threshold": 0.86
       },
       "action": {
         "type": "ClickPoint",
         "point": [1100, 578]
       },
       "post_delay": 1200,
-      "desc": "仅当指南左页【极难】行明确显示【完成】时，才点击【前往游戏卡珍藏集】，绝不在困难刚打完淡出时误点！"
+      "desc": "仅当指南左页【极难】图标出现黑色粗勾(✓ 完成)时，才点击【前往游戏卡珍藏集】，绝不在困难刚打完淡出时误点！"
     },
     {
       "id": "HardAcceptNextDiff",
