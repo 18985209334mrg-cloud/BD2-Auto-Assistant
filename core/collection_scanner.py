@@ -565,3 +565,62 @@ class CollectionOrderTester:
                 return
             if not self._sleep(0.25):
                 return
+
+
+def step_select_next_hard_card(
+    project_root: str,
+    frame_720: np.ndarray,
+    click_720: Callable[[int, int], None],
+    drag_720: Callable[[int, int, int, int, float], None],
+    scroll_720: Callable[[int, int, int], None],
+    log: Callable[[str], None],
+) -> str:
+    """在【游戏卡珍藏集】界面执行单步智能选章（专供困难主线 Pipeline 调用）。
+
+    流程：
+    1. 实时确认是否在最顶部（顶部可见【店长游戏卡】）-> 若不在顶部，立即向上滚回最顶部；
+    2. 已在最顶部 -> 利用右上角【+】锚点动态定位当前屏全部完整卡带，严格从左往右扫描；
+    3. 命中从左往右第一张未完成困难卡带 -> 精准点击中心进入挑战；
+    4. 若当前屏可见卡带全部已完成困难 -> 执行防误触缓出左滑翻出右侧后续卡带。
+    """
+    helper = CollectionOrderTester(
+        project_root=project_root,
+        grab_frame_720=lambda: frame_720,
+        click_720=click_720,
+        drag_720=drag_720,
+        scroll_720=scroll_720,
+        is_stopped=lambda: False,
+        log=log,
+    )
+
+    # 1. 实时确认是否处于最顶部（防被误往下滚导致 Y 错位）
+    if not helper.detect_collection_at_top(frame_720):
+        log("[珍藏集选章] 检测到不在最顶部（未见【店长游戏卡】），先向上滚回最顶部...")
+        scroll_720(640, 380, 6)
+        time.sleep(0.25)
+        drag_720(640, 200, 640, 580, 0.42)
+        return "scroll_top"
+
+    # 2. 动态定位当前屏所有完整可见剧情卡带（严格按 X 从左往右）
+    visible_xs = helper._detect_visible_story_cards(frame_720)
+    raw_nums = [helper._read_slot_chapter_num(frame_720, sx) for sx in visible_xs]
+    votes: Dict[int, int] = {}
+    for idx_s, n_val in enumerate(raw_nums):
+        if n_val is not None:
+            b = n_val - idx_s
+            if 1 <= b <= 20:
+                votes[b] = votes.get(b, 0) + 1
+    base_ch = max(votes.items(), key=lambda kv: (kv[1], -kv[0]))[0] if votes else 0
+
+    for slot_idx, sx in enumerate(visible_xs, 1):
+        has_badge, sc = helper._check_slot_has_hard_badge(frame_720, sx)
+        chap_num = (base_ch + slot_idx - 1) if base_ch > 0 else (raw_nums[slot_idx - 1] or slot_idx)
+        if has_badge:
+            log(f"[珍藏集选章] 已确认在顶部 -> 从左往右锁定首个未完成：第 {chap_num} 章 (x={sx}, 标签分={sc*100:.0f}%) -> 点击进入！")
+            click_720(sx, _STORY_ROW_CENTER_Y)
+            return f"enter_{chap_num}"
+
+    # 3. 当前屏所有可见卡带均已完成 -> 防误触平滑向左拖拽翻出后续卡带
+    log("[珍藏集选章] 当前屏可见剧情卡带均已完成困难，平滑向左拖拽翻出右侧新卡带...")
+    drag_720(1080, _STORY_ROW_CENTER_Y, 260, _STORY_ROW_CENTER_Y, 0.52)
+    return "swipe_left"

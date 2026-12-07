@@ -52,7 +52,7 @@ from core.controller import (
     scroll_window,
     user32,
 )
-from core.collection_scanner import CollectionOrderTester
+from core.collection_scanner import step_select_next_hard_card
 from core.ocr_engine import get_ocr_engine
 from core.pipeline_engine import PipelineEngine, PipelineEvalResult, discover_pipelines
 from core.scanner import EnvironmentScanner
@@ -140,8 +140,6 @@ class MainQuestBotApp:
         self._running = False
         self._trade_running = False
         self._trade_stop_flag = False
-        self._col_test_running = False
-        self._col_test_stop_flag = False
         self._smart_mode = True
         self._selected_hwnd: Optional[int] = None
         self._smart_locked_title = ""
@@ -386,20 +384,6 @@ class MainQuestBotApp:
             pady=3,
             cursor="hand2",
         ).pack(side="left", padx=(0, 6))
-
-        self.btn_col_test = tk.Button(
-            tool_strip,
-            text="🧪 卡带顺序测试",
-            command=self._toggle_collection_test,
-            bg="#7c2d12",
-            fg="#fed7aa",
-            font=("Microsoft YaHei UI", 8, "bold"),
-            relief="flat",
-            padx=10,
-            pady=3,
-            cursor="hand2",
-        )
-        self.btn_col_test.pack(side="left", padx=(0, 6))
 
         tk.Frame(self.root, bg=BORDER_CARD, height=1).pack(fill="x")
 
@@ -1118,122 +1102,6 @@ class MainQuestBotApp:
         except Exception as exc:
             self._log(f"[跑商报表] 打开失败：{exc}")
 
-    def _toggle_collection_test(self) -> None:
-        """一键启动/停止独立的【珍藏集卡带顺序扫描测试】（不影响现有困难主线管线）。"""
-        if self._col_test_running:
-            self._col_test_stop_flag = True
-            self._log("[卡带顺序测试] 正在请求安全停止...")
-            return
-
-        if self._running:
-            self.stop_running()
-        if self._trade_running:
-            self._trade_stop_flag = True
-
-        self._col_test_stop_flag = False
-        self._col_test_running = True
-        try:
-            self.btn_col_test.configure(text="■ 停止测试", bg="#991b1b", fg="#ffffff")
-        except Exception:
-            pass
-        threading.Thread(target=self._run_collection_test_worker, daemon=True).start()
-
-    def _run_collection_test_worker(self) -> None:
-        def _grab_720() -> Optional[np.ndarray]:
-            with self._lock:
-                raw = self._latest_raw_bgr.copy() if self._latest_raw_bgr is not None else None
-            if raw is None:
-                return None
-            prof = self.scanner.profile
-            fh, fw = raw.shape[:2]
-            c_rect = prof.content_rect if (prof.has_letterbox and prof.client_size == (fw, fh)) else None
-            return self.engine.recognizer.normalize_frame(raw, content_rect=c_rect)
-
-        def _map_720(x720: int, y720: int) -> Optional[Tuple[int, int, Tuple[int, int, int, int]]]:
-            rect = self._get_capture_rect()
-            if rect is None:
-                return None
-            left, top, right, bottom = rect
-            w, h = right - left, bottom - top
-            prof = self.scanner.profile
-            if prof.has_letterbox and prof.client_size == (w, h):
-                cx, cy = prof.map_720_to_client(x720, y720, self.engine.ref_w, self.engine.ref_h)
-            else:
-                cx = int(round(x720 * w / float(self.engine.ref_w)))
-                cy = int(round(y720 * h / float(self.engine.ref_h)))
-            return cx, cy, rect
-
-        def _click_720(x720: int, y720: int) -> None:
-            mapped = _map_720(x720, y720)
-            if mapped is None:
-                return
-            cx, cy, rect = mapped
-            input_mode = self._get_input_mode_key()
-            if input_mode != "sendinput" and self._selected_hwnd is not None:
-                click_window_background(self._selected_hwnd, cx, cy, method=input_mode)
-            else:
-                click_screen(rect[0] + cx, rect[1] + cy)
-
-        def _drag_720(x1_720: int, y1_720: int, x2_720: int, y2_720: int, dur_sec: float) -> None:
-            m1 = _map_720(x1_720, y1_720)
-            m2 = _map_720(x2_720, y2_720)
-            if m1 is None or m2 is None:
-                return
-            x1, y1, rect = m1
-            x2, y2, _ = m2
-            input_mode = self._get_input_mode_key()
-            use_bg = input_mode != "sendinput" and self._selected_hwnd is not None
-            drag_window(
-                self._selected_hwnd,
-                x1,
-                y1,
-                x2,
-                y2,
-                duration_sec=dur_sec,
-                use_background=use_bg,
-                win_rect=rect,
-                method=input_mode,
-            )
-
-        def _scroll_720(x720: int, y720: int, notches: int) -> None:
-            mapped = _map_720(x720, y720)
-            if mapped is None:
-                return
-            cx, cy, rect = mapped
-            use_bg = self._get_input_mode_key() != "sendinput"
-            scroll_window(self._selected_hwnd, cx, cy, notches=notches, use_background=use_bg, win_rect=rect)
-
-        def _is_stopped() -> bool:
-            if self._stop_app or self._col_test_stop_flag:
-                return True
-            mx, my = get_cursor_pos()
-            if mx <= 4 and my <= 4:
-                self._col_test_stop_flag = True
-                self._log("[卡带顺序测试] 检测到鼠标甩至最左上角，触发紧急急停！")
-                return True
-            return False
-
-        try:
-            tester = CollectionOrderTester(
-                project_root=self.project_root,
-                grab_frame_720=_grab_720,
-                click_720=_click_720,
-                drag_720=_drag_720,
-                scroll_720=_scroll_720,
-                is_stopped=_is_stopped,
-                log=self._log,
-            )
-            tester.run()
-        except Exception as exc:
-            self._log(f"[卡带顺序测试] 执行异常：{exc}")
-        finally:
-            self._col_test_running = False
-            self._col_test_stop_flag = False
-            try:
-                self.root.after(0, lambda: self.btn_col_test.configure(text="🧪 卡带顺序测试", bg="#7c2d12", fg="#fed7aa"))
-            except Exception:
-                pass
-
     def _toggle_topmost_btn(self) -> None:
         self.var_topmost.set(not self.var_topmost.get())
         self._apply_topmost()
@@ -1412,9 +1280,6 @@ class MainQuestBotApp:
         self.root.after(0, self.stop_running)
 
     def stop_running(self) -> None:
-        if self._col_test_running:
-            self._col_test_stop_flag = True
-            self._log("■ 已触发卡带顺序测试停止。")
         if self._trade_running:
             self._trade_stop_flag = True
             self._log("■ 已触发自动跑商停止。")
@@ -1667,7 +1532,7 @@ class MainQuestBotApp:
             "HardGuideGoCollection",
             "HardAcceptNextDiff",
             "HardQuickExploreGo",
-            "HardCollectionSelectNext",
+            "HardCollectionSmartNext",
             "HardStartNextDiffQuest",
         ):
             self._defeat_streak = 0
@@ -1758,6 +1623,58 @@ class MainQuestBotApp:
             self._action_counts[node.node_id] = self._action_counts.get(node.node_id, 0) + 1
             mode_tag = "后台平滑拖拽" if use_bg else "前台平滑拖拽"
             self._log(f"[{node.name}] {node.score*100:.0f}% -> {mode_tag} ({x1},{y1}) -> ({x2},{y2})")
+            self._next_action_allowed = now + effective_delay_ms / 1000.0
+        elif node.action_type == "CollectionSelectNext":
+            with self._lock:
+                raw_copy = self._latest_raw_bgr.copy() if self._latest_raw_bgr is not None else None
+            if raw_copy is not None:
+                prof = self.scanner.profile
+                fh, fw = raw_copy.shape[:2]
+                c_rect = prof.content_rect if (prof.has_letterbox and prof.client_size == (fw, fh)) else None
+                f720 = self.engine.recognizer.normalize_frame(raw_copy, content_rect=c_rect)
+                input_mode = self._get_input_mode_key()
+                use_bg = input_mode != "sendinput" and self._selected_hwnd is not None
+
+                def _to_client(rx720: int, ry720: int) -> Tuple[int, int]:
+                    if prof.has_letterbox and prof.client_size == (w, h):
+                        return prof.map_720_to_client(rx720, ry720, self.engine.ref_w, self.engine.ref_h)
+                    return int(round(rx720 * w / float(self.engine.ref_w))), int(round(ry720 * h / float(self.engine.ref_h)))
+
+                def _c_click(rx720: int, ry720: int) -> None:
+                    cx, cy = _to_client(rx720, ry720)
+                    if use_bg and self._selected_hwnd is not None:
+                        click_window_background(self._selected_hwnd, cx, cy, method=input_mode)
+                    else:
+                        click_screen(left + cx, top + cy)
+
+                def _c_drag(x1_720: int, y1_720: int, x2_720: int, y2_720: int, dur_sec: float) -> None:
+                    x1, y1 = _to_client(x1_720, y1_720)
+                    x2, y2 = _to_client(x2_720, y2_720)
+                    drag_window(
+                        self._selected_hwnd,
+                        x1,
+                        y1,
+                        x2,
+                        y2,
+                        duration_sec=dur_sec,
+                        use_background=use_bg,
+                        win_rect=rect,
+                        method=input_mode,
+                    )
+
+                def _c_scroll(rx720: int, ry720: int, notches: int) -> None:
+                    cx, cy = _to_client(rx720, ry720)
+                    scroll_window(self._selected_hwnd, cx, cy, notches=notches, use_background=use_bg, win_rect=rect)
+
+                step_select_next_hard_card(
+                    project_root=self.project_root,
+                    frame_720=f720,
+                    click_720=_c_click,
+                    drag_720=_c_drag,
+                    scroll_720=_c_scroll,
+                    log=self._log,
+                )
+                self._action_counts[node.node_id] = self._action_counts.get(node.node_id, 0) + 1
             self._next_action_allowed = now + effective_delay_ms / 1000.0
         elif node.action_type == "KeyPress" and node.action_key:
             input_mode = self._get_input_mode_key()

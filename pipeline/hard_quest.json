@@ -325,35 +325,10 @@
       "desc": "右下角出现【战斗】按钮时点击进入困难/超困难战斗"
     },
     {
-      "id": "HardCollectionSelectNext",
-      "name": "珍藏集选下一章困难卡带",
+      "id": "HardCollectionSmartNext",
+      "name": "珍藏集顶部校验与顺序选章",
       "color": "#fb923c",
       "priority": 62,
-      "recognition": {
-        "type": "TemplateMatch",
-        "mode": "gray",
-        "template": "hard_collection_badge.png",
-        "roi": [70, 340, 1180, 62],
-        "threshold": 0.78
-      },
-      "ocr_fallback": {
-        "expected": ["可进行困难难度", "可進行困難難度", "可进行极难难度", "可進行極難難度"],
-        "roi": [70, 330, 1180, 80],
-        "threshold": 0.65,
-        "offset": [0, -72]
-      },
-      "action": {
-        "type": "ClickMatch",
-        "offset": [0, -72]
-      },
-      "post_delay": 1600,
-      "desc": "在【游戏卡珍藏集】的剧情游戏卡行中，自动定位下一张带【可进行困难/极难难度】标签的卡带并点击进入"
-    },
-    {
-      "id": "HardCollectionSwipeLeft",
-      "name": "珍藏集平滑左滑翻页",
-      "color": "#38bdf8",
-      "priority": 58,
       "recognition": {
         "type": "OCRMatch",
         "expected": ["游戏卡珍藏集", "遊戲卡珍藏集"],
@@ -361,13 +336,10 @@
         "threshold": 0.68
       },
       "action": {
-        "type": "Drag",
-        "from": [1080, 305],
-        "to": [260, 305],
-        "duration_ms": 520
+        "type": "CollectionSelectNext"
       },
-      "post_delay": 950,
-      "desc": "当珍藏集当前屏幕没有未打困难的剧情卡带时，用防误触缓出曲线平滑向左拖动剧情卡带栏（终点停顿消惯性，绝不误点进卡带）"
+      "post_delay": 1400,
+      "desc": "实时确认珍藏集处于最顶部（未到顶先自动滚回顶部），再用动态【+】锚点严格从左往右扫描并点击首个未完成困难卡带；本屏全完成则防误触左滑翻页"
     },
     {
       "id": "CGDialogueNext",
