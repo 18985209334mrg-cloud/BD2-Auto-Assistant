@@ -389,6 +389,42 @@
       },
       "post_delay": 1100,
       "desc": "大地图右上角出现【开始极难难度 / 开始困难难度 / 进行快速探索】时点击自动接取"
+    },
+    {
+      "id": "HardHomeGoCollection",
+      "name": "主界面进游戏卡珍藏集",
+      "color": "#a855f7",
+      "priority": 54,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["返回战场", "返回戰場"],
+        "roi": [880, 620, 240, 95],
+        "threshold": 0.65
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [1130, 652]
+      },
+      "post_delay": 1500,
+      "desc": "在四主界面检测到【返回战场】时，点击右下角 P 上方卡带图标进入【游戏卡珍藏集】"
+    },
+    {
+      "id": "HardMapCompletedGoHome",
+      "name": "本章已全通点 H 换章",
+      "color": "#94a3b8",
+      "priority": 52,
+      "recognition": {
+        "type": "OCRMatch",
+        "expected": ["再次挑战主线", "再次挑戰主線", "再次挑战", "再次挑戰"],
+        "roi": [1000, 75, 260, 75],
+        "threshold": 0.65
+      },
+      "action": {
+        "type": "ClickPoint",
+        "point": [1198, 42]
+      },
+      "post_delay": 1800,
+      "desc": "当前章节已全通（右上角显示【再次挑战主线任务】）时，自动点击右上角 H 进入主界面切换下一章"
     }
   ]
 }
